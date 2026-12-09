@@ -1,0 +1,54 @@
+:root {
+  --page: #181724;
+  --glow: #353457;
+  --panel: #242335;
+  --felt: #302b48;
+  --felt-light: #534b6a;
+  --edge: #67617e;
+  --accent: #ebcb9e;
+  --max-width: 78rem;
+}
+.game-board { container-type: inline-size; min-height: clamp(15rem, 47svh, 29rem); }
+.stock-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .45rem; margin-bottom: .55rem; }
+.stock-controls button[aria-pressed="true"] { color: #2e1b35; background: var(--accent); }
+.stock-controls button:disabled { opacity: .56; }
+.spider-scroll { overflow: auto; padding: 3px 3px .45rem; }
+.spider-tableau {
+  --gap: clamp(3px, 1cqw, 11px);
+  --width: max(25px, calc((100cqw - 6px - 9 * var(--gap)) / 10));
+  --height: calc(var(--width) * 1.375);
+  --down: 0;
+  --up: 0;
+  --down-step: max(6px, calc(var(--width) * .13));
+  --up-step: max(12px, calc(var(--width) * .41));
+  display: grid;
+  grid-template-columns: repeat(10, var(--width));
+  gap: var(--gap);
+  width: max-content;
+  margin-inline: auto;
+}
+.spider-tableau.larger { --width: max(43px, min(8.4cqw, 8rem)); }
+.spider-column { position: relative; min-height: calc(var(--height) + var(--covered) * var(--down-step) + var(--exposed) * var(--up-step)); }
+.spider-card {
+  display: block;
+  position: absolute;
+  top: calc(var(--down) * var(--down-step) + var(--up) * var(--up-step));
+  width: 100%;
+  height: var(--height);
+  padding: 0;
+  border: 0;
+  border-radius: clamp(3px, .7cqw, 8px);
+  background: #fbf5e7;
+  box-shadow: 0 2px 5px #140d25a8;
+}
+.spider-card.back {
+  border: 1px solid #d4b9da;
+  background: repeating-linear-gradient(43deg, #9e7eaa6d 0 1px, transparent 1px 5px), #47345d;
+  box-shadow: inset 0 0 0 2px #7d5e8a;
+}
+.spider-card.empty { border: 1px dashed #c4b2d2a6; background: #241d35a3; box-shadow: none; }
+.spider-card.overlapped :is(.card-art-classic, .card-art-large) { visibility: hidden; }
+.spider-card:focus-visible { outline-offset: -2px; outline-color: #03767c; }
+.spider-card:is(.selected, .hint-from), .spider-column:is(.target, .hint-to) > .spider-card:last-child { box-shadow: 0 0 0 2px var(--mark), 0 0 0 3px #1e1727; }
+.spider-card:is(.selected, .hint-from) { --mark: #ffca5e; }
+.spider-column:is(.target, .hint-to) { --mark: #94f2e1; }

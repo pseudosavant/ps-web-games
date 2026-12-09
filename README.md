@@ -4,6 +4,10 @@ Free games you can play in your browser or install for offline play.
 
 - [Solitaire](https://pseudosavant.github.io/ps-web-games/solitaire/) plays classic Klondike with Draw 1 and Draw 3. It shares FreeCell's SVG deck and saves your deal and undo history for offline play.
 - [FreeCell](https://pseudosavant.github.io/ps-web-games/freecell/) plays on desktop and mobile with an original SVG deck. Its numbered deals, saved game, and settings work offline after the first successful load.
+- [Minesweeper](https://pseudosavant.github.io/ps-web-games/minesweeper/) has three difficulty levels, a safe first reveal, and a mobile flag mode.
+- [Spider Solitaire](https://pseudosavant.github.io/ps-web-games/spider/) uses the shared SVG deck in one, two, and four suits.
+- [Hearts](https://pseudosavant.github.io/ps-web-games/hearts/) plays a four-seat match against three computer opponents.
+- [Mahjong Solitaire](https://pseudosavant.github.io/ps-web-games/mahjong/) has two layered layouts, original tile art, and solvable starting boards.
 - [Roll the World](https://pseudosavant.github.io/ps-web-games/roll-the-world/) is a desktop 3D game set in Bryant Park. Its map and renderer ship with the game. [Game details](./roll-the-world/README.md)
 
 ## Run locally

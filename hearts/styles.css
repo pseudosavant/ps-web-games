@@ -1,0 +1,69 @@
+:root {
+  --page: #25191e;
+  --glow: #492c39;
+  --panel: #36242c;
+  --felt: #502b3b;
+  --felt-light: #744555;
+  --edge: #855968;
+  --accent: #f3c0a8;
+  --max-width: 65rem;
+}
+.hearts-scores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(.25rem, 1.25vw, .65rem); }
+.hearts-score {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: .15rem .3rem;
+  min-width: 0;
+  padding: clamp(.32rem, 1.7vw, .68rem);
+  border: 1px solid #ad7b887a;
+  border-radius: .5rem;
+  background: #372230;
+  color: #f8dfd7;
+  font-size: clamp(.69rem, 2.6vw, .95rem);
+  font-variant-numeric: tabular-nums;
+}
+.hearts-score.taking-turn { border-color: var(--accent); background: #633e49; }
+.hearts-score .score-total { font-weight: 780; color: #ffdfc3; }
+.hearts-score .score-hand { grid-column: 1 / -1; font-size: .82em; color: #dfbdc3; }
+.hearts-trick {
+  --card: clamp(2.55rem, 11vw, 4.55rem);
+  display: grid;
+  grid-template-columns: repeat(3, var(--card));
+  grid-template-rows: repeat(3, auto);
+  justify-content: center;
+  align-items: center;
+  gap: 0 clamp(.5rem, 4vw, 2.2rem);
+  width: max-content;
+  margin: .75rem auto 1rem;
+}
+.trick-seat { display: grid; justify-items: center; gap: .12rem; font-size: .72rem; color: #f8ded2; }
+.trick-seat[data-seat="0"] { grid-area: 3 / 2; }
+.trick-seat[data-seat="1"] { grid-area: 2 / 1; }
+.trick-seat[data-seat="2"] { grid-area: 1 / 2; }
+.trick-seat[data-seat="3"] { grid-area: 2 / 3; }
+.trick-card, .hearts-card {
+  aspect-ratio: 84 / 115.5;
+  width: 100%;
+  border: 0;
+  border-radius: clamp(3px, .7vw, 8px);
+  background: #fbf5e7;
+  box-shadow: 0 2px 5px #160c17a6;
+}
+.trick-card.empty { border: 1px dashed #d3a4af85; background: #3b2135; box-shadow: none; }
+.trick-card.takes-trick { box-shadow: 0 0 0 2px #f7cd89, 0 2px 5px #160c17a6; }
+.hand-label { margin: 0 0 .45rem; color: #ffdfcf; font-size: .78rem; font-weight: 700; }
+.hearts-hand {
+  display: grid;
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  gap: clamp(.2rem, .65vw, .48rem);
+  min-height: 2rem;
+}
+.hearts-card { display: block; padding: 0; position: relative; touch-action: manipulation; }
+.hearts-card:disabled { opacity: .69; }
+.hearts-card:focus-visible { outline-color: #16746e; outline-offset: -2px; }
+.hearts-card.received { box-shadow: 0 0 0 2px #9fe8d9; }
+.hearts-card[aria-pressed="true"] { transform: translateY(-.24rem); box-shadow: 0 0 0 3px #ffd075, 0 3px 6px #160c17a6; }
+@media (max-width: 43rem) {
+  .hearts-hand { grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: .5rem; }
+}

@@ -17,7 +17,7 @@ body {
 }
 
 main, footer {
-  width: min(66rem, calc(100% - 2.5rem));
+  width: min(76rem, calc(100% - 2.5rem));
   margin-inline: auto;
 }
 
@@ -67,13 +67,13 @@ p { margin: 0; color: var(--muted); }
 
 .game-art {
   display: grid;
-  min-height: clamp(9rem, 22vw, 14rem);
+  min-height: clamp(8.2rem, 18vw, 11rem);
   place-items: center;
   border-bottom: 1px solid var(--outline);
 }
 
 .game-art img {
-  width: clamp(5.5rem, 15vw, 9rem);
+  width: clamp(5rem, 13vw, 7.6rem);
   height: auto;
   border-radius: 22%;
   box-shadow: 0 0.75rem 2.5rem #081b1699;
@@ -86,6 +86,11 @@ p { margin: 0; color: var(--muted); }
 .solitaire-art {
   background: repeating-linear-gradient(110deg, #fbf5e708 0 1px, transparent 1px 16px), #683543;
 }
+
+.minesweeper-art { background: repeating-linear-gradient(110deg, #d4eff51c 0 1px, transparent 1px 16px), #3b576e; }
+.spider-art { background: repeating-linear-gradient(110deg, #ece0f01a 0 1px, transparent 1px 16px), #524564; }
+.hearts-art { background: repeating-linear-gradient(110deg, #fbddd81c 0 1px, transparent 1px 16px), #764854; }
+.mahjong-art { background: repeating-linear-gradient(110deg, #f6eccd1c 0 1px, transparent 1px 16px), #556a4b; }
 
 .roll-art {
   background: repeating-linear-gradient(110deg, #fbf5e708 0 1px, transparent 1px 16px), #4b554a;
@@ -112,4 +117,9 @@ footer {
 
 @media (min-width: 58rem) {
   .games { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 73rem) {
+  .games { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .game-info h2 { font-size: clamp(1.68rem, 2.5vw, 2.32rem); }
 }

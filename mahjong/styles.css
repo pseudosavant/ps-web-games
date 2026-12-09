@@ -1,0 +1,46 @@
+:root {
+  --page: #191e1a;
+  --glow: #364b37;
+  --panel: #25322b;
+  --felt: #304236;
+  --felt-light: #536a4d;
+  --edge: #657b66;
+  --accent: #f4d193;
+  --max-width: 61rem;
+}
+.game-board { container-type: inline-size; }
+.tile-viewport { overflow: auto; padding: .35rem 4px .45rem; }
+.tile-stack {
+  --w: clamp(22px, calc((100cqw - 23px) / 12), 64px);
+  --h: calc(var(--w) * 1.19);
+  --step: clamp(1.3px, .32cqw, 3.5px);
+  position: relative;
+  isolation: isolate;
+  width: calc(var(--w) * 12 + 15px);
+  height: calc(var(--h) * 9 + 20px);
+  margin-inline: auto;
+}
+.tile-stack.larger { --w: clamp(33px, 10cqw, 70px); }
+.mahjong-tile {
+  display: block;
+  position: absolute;
+  left: calc(var(--x) * var(--w) / 2 + 5px + var(--z) * var(--step));
+  top: calc(var(--y) * var(--h) / 2 + 13px - var(--z) * var(--step));
+  z-index: calc(var(--z) + 1);
+  width: calc(var(--w) - 1px);
+  height: calc(var(--h) - 1px);
+  padding: 0;
+  border: 1px solid #b29564;
+  border-radius: clamp(2px, .6cqw, 6px);
+  background: linear-gradient(140deg, #fff5dc, #f4e2bd);
+  box-shadow: 1px 2.5px #92744e, 1px 3.5px 3px #19251dcc, inset 0 0 0 1px #fff9d8;
+  touch-action: manipulation;
+}
+.mahjong-tile svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+.mahjong-tile:disabled { background: linear-gradient(140deg, #f1e4c9, #d4c2a1); }
+.mahjong-tile:disabled svg { opacity: .77; }
+.mahjong-tile:hover:not(:disabled) { border-color: #256c66; }
+.mahjong-tile:focus-visible { outline-offset: -2px; outline-color: #106b62; }
+.mahjong-tile[aria-pressed="true"], .mahjong-tile.hint { outline: 2px solid #74f0d4; outline-offset: -3px; background: #fff3c5; }
+.mahjong-tile.hint { outline-color: #a03252; }
+.table-actions button[aria-pressed="true"] { background: var(--accent); color: #30221b; }
