@@ -159,6 +159,17 @@ test('keeps corner markings clear and caps the board on ultrawide displays', asy
   await expect(eightOfDiamonds.locator('.card-art-classic > svg')).toHaveCount(8)
   await expect(eightOfDiamonds.locator('.card-face > rect')).toHaveCount(1)
 
+  const drawings = new Set()
+  for (const rank of ['J', 'Q', 'K']) {
+    const portrait = board.locator(`.court-portrait[data-rank="${rank}"]`).first()
+    const halves = portrait.locator(':scope > svg, :scope > g > svg')
+    await expect(halves).toHaveCount(2)
+    const [upper, lower] = await halves.evaluateAll(parts => parts.map(part => part.getBoundingClientRect().top))
+    expect(lower).toBeGreaterThan(upper)
+    drawings.add(await halves.first().locator('path').evaluateAll(paths => paths.map(path => path.getAttribute('d')).join('|')))
+  }
+  expect(drawings.size).toBe(3)
+
   await page.locator('#game-menu summary').click()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByLabel('Card face').selectOption('large')
@@ -271,6 +282,53 @@ test('plays both win animations and shows the result when the effect ends or is 
   await page.getByRole('button', { name: 'Skip animation' }).click()
   await expect(win).toBeVisible()
   await expect(layer).toHaveCount(0)
+})
+
+test('previews the new win animations and only records a win after the final move', async ({ page }) => {
+  await openDeal(page, 1)
+  await playMove(page, openingMove)
+  await waitForSave(page, { deal: 1, moves: 1, wins: 0, losses: 0 })
+  const position = page.url()
+  const cards = page.locator('#board [data-card-id]')
+  const cardIds = () => cards.evaluateAll(elements => elements.map(card => card.dataset.cardId))
+  const before = await cardIds()
+  const win = page.getByRole('dialog', { name: 'You won!' })
+  const layer = page.locator('.win-layer')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
+  for (const effect of ['fountain', 'spiral']) {
+    await page.locator('#game-menu summary').click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByLabel('Win animation').selectOption(effect)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    await page.keyboard.press('Shift+V')
+    await expect(layer).toHaveAttribute('data-effect', effect)
+    await expect(layer.locator('.win-flyer')).toHaveCount(52)
+    await page.keyboard.press('Escape')
+    await expect(layer).toHaveCount(0)
+    await expect(win).toHaveCount(0)
+    await expect(page).toHaveURL(position)
+    expect(await cardIds()).toEqual(before)
+  }
+  await waitForSave(page, { deal: 1, moves: 1, wins: 0, losses: 0 })
+
+  await page.reload()
+  await expect(page.locator('#move-count')).toHaveText('1')
+  await page.keyboard.press('Shift+V')
+  await expect(layer).toHaveAttribute('data-effect', 'spiral')
+  await page.getByRole('button', { name: 'Skip animation' }).click()
+  await expect(layer).toHaveCount(0)
+  await expectStats(page, { 'Games played': 0, Wins: 0, Losses: 0 })
+
+  const board = { columns: [[12], [], [], [], [], [], [], []], cells: Array(4).fill(null), foundations: [12, 13, 13, 13] }
+  const token = encodePosition({ number: 1, board, moves: 41, seconds: 300, hasPlayed: true })
+  await page.goto(`${gamePath}#p=${token}`)
+  await page.getByRole('button', { name: 'Open position', exact: true }).click()
+  await playMove(page, { from: { zone: 'column', index: 0 }, to: { zone: 'foundation', index: 0 } })
+  await expect(layer).toHaveAttribute('data-effect', 'spiral')
+  await page.getByRole('button', { name: 'Skip animation' }).click()
+  await expect(win).toBeVisible()
+  await waitForSave(page, { deal: 1, moves: 42, wins: 1, losses: 0 })
 })
 
 test('plays by tap at 320 pixels and resumes offline', { tag: '@touch' }, async ({ page, context }) => {

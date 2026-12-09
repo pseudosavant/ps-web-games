@@ -1,3 +1,4 @@
+import { courtFigures, courtPalettes } from './court-art.js'
 import { playCelebration } from './win-effects.js'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -38,12 +39,6 @@ const PIPS = {
   8: [[29, 35.75], [55, 35.75], [42, 46.75], [29, 57.75], [55, 57.75], [42, 68.75], [29, 79.75], [55, 79.75]],
   9: [[29, 35.75], [55, 35.75], [29, 50.5], [55, 50.5], [42, 57.75], [29, 65], [55, 65], [29, 79.75], [55, 79.75]],
   10: [[29, 35.75], [55, 35.75], [42, 43.125], [29, 50.5], [55, 50.5], [29, 65], [55, 65], [42, 72.375], [29, 79.75], [55, 79.75]],
-}
-
-const CROWNS = {
-  J: 'M30 51v-5l5-7 13-4 7 7-1 8H30Zm4-8 9 1 4-6',
-  Q: 'M29 51 28 39l8 5 6-10 6 10 8-5-1 12H29Z',
-  K: 'M29 51 27 38l9 5 6-10 6 10 9-5-2 13H29Zm4-4h18',
 }
 
 const STATE_CLASSES = ['is-selected', 'is-target', 'is-hint-source', 'is-hint-start', 'is-hint-target']
@@ -106,25 +101,30 @@ function ornament(suit) {
 }
 
 function royalPortrait(rank, suit) {
-  const dark = '#453528'
-  const shirt = suit.ink === RED_INK ? '#a7444a' : '#376056'
-  return svgNode('g', { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, [
+  const [cloth, shade, lining] = courtPalettes[suit.name]
+  const upright = svgNode('svg', { width: 84, height: 57.75, viewBox: '0 0 84 57.75', overflow: 'hidden' }, [
     svgNode('path', {
-      d: 'M19 39Q42 31 65 39v26c0 12-8 21-23 26-15-5-23-14-23-26Z',
-      fill: '#eedec2', stroke: '#b28d61', 'stroke-width': '.9',
+      d: 'M25 7H68Q72 7 72 11v47H12V39l10-10V10q0-3 3-3Z',
+      fill: '#e9d8b3', stroke: '#42352b', 'stroke-width': '.85',
     }),
     svgNode('path', {
-      d: 'M23 75c4-8 10-7 15-10h8c5 3 11 2 15 10-4 7-11 11-19 14-8-3-15-7-19-14Z',
-      fill: shirt, stroke: dark, 'stroke-width': '.85',
+      d: 'M26 8.9h41.2q2.8 0 2.8 2.6V58H14V39.7l10-10.1V11q0-2.1 2-2.1Z',
+      fill: '#f1e4cb', stroke: '#a78351', 'stroke-width': '.52',
     }),
     svgNode('path', {
-      d: 'M38 64v6l4 4 4-4v-6M33 50h18v7c0 6-4 11-9 14-5-3-9-8-9-14Z',
-      fill: '#f2d1a4', stroke: dark, 'stroke-width': '.85',
+      d: 'M26.5 28.5q0-14 10.3-16.1m15-1.3q7.3 3.1 8 11.2M19 40.8l6.4-6.3m-2.7 8.2 5.5-5.2m-3.8-22.9 5.5-3.6m39.4 13.7-2.7 3.9m2.7-1.2-2.4 3.5',
+      fill: 'none', stroke: '#b29160', 'stroke-width': '.6',
     }),
-    svgNode('path', { d: 'M37 56h1.6m6.8 0H47m-6 6h2', fill: 'none', stroke: dark, 'stroke-width': '1.05' }),
-    svgNode('path', { d: CROWNS[rank], fill: '#cca363', stroke: dark, 'stroke-width': '1' }),
-    svgNode('path', { d: 'M28 73l14 10 14-10M27 77l15 10 15-10', fill: 'none', stroke: '#f4ddae', 'stroke-width': '.8' }),
-    suitArt(suit, 38.5, 74.1, 7, '#f4ddae'),
+    ...courtFigures[rank].map(attributes => svgNode('path', attributes)),
+  ])
+  return svgNode('g', {
+    class: 'court-portrait', 'data-rank': rank,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    style: `--court-cloth:${cloth};--court-shade:${shade};--court-lining:${lining}`,
+  }, [
+    upright,
+    svgNode('g', { transform: 'rotate(180 42 57.75)' }, [upright.cloneNode(true)]),
+    svgNode('path', { d: 'M12 57.75h60', stroke: '#b69150', 'stroke-width': '.65' }),
   ])
 }
 

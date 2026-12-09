@@ -6,6 +6,7 @@ import {
 import { decodePosition, encodePosition } from './position.js'
 import { setupPwa } from './pwa.js'
 import { loadState, saveState, SaveConflictError } from './storage.js'
+import { winEffectOptions } from './win-effects.js'
 
 const ranks = ['ace', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king']
 const suits = ['clubs', 'diamonds', 'hearts', 'spades']
@@ -59,7 +60,7 @@ function normalizeState(saved) {
   }
   if (['green', 'blue', 'plum'].includes(saved.settings?.theme)) settings.theme = saved.settings.theme
   if (['classic', 'large'].includes(saved.settings?.deck)) settings.deck = saved.settings.deck
-  if (['bounce', 'butterflies', 'off'].includes(saved.settings?.winEffect)) settings.winEffect = saved.settings.winEffect
+  if (winEffectOptions.some(([value]) => value === saved.settings?.winEffect)) settings.winEffect = saved.settings.winEffect
 
   const stats = { ...emptyStats }
   for (const key of Object.keys(emptyStats)) {
@@ -94,7 +95,8 @@ function moveCount() {
 
 function startClock() {
   const { elapsed, won } = state.session
-  if ((moveCount() > 0 || elapsed > 0) && !won && runningSince === null && !document.hidden && !dialog.open) {
+  const canRun = !won && !document.hidden && !dialog.open && !presentation?.preview
+  if (canRun && runningSince === null && (moveCount() > 0 || elapsed > 0)) {
     runningSince = performance.now()
   }
 }
@@ -262,16 +264,20 @@ function moveCards(move) {
 
 function finishPresentation(showResult = false) {
   if (!presentation) return
-  const { controller, message } = presentation
+  const { controller, message, preview } = presentation
   presentation = null
   controller.abort()
   boardView.cancelMoves()
   boardElement.removeAttribute('aria-busy')
   const skipWasFocused = document.activeElement === skipButton
   skipButton.hidden = true
+  if (preview) startClock()
   render(message)
-  if (showResult && state.session.won) openWin()
-  else if (skipWasFocused) undoButton.focus({ preventScroll: true })
+  if (showResult && state.session.won && !preview) openWin()
+  else if (skipWasFocused) {
+    const nextButton = undoButton.disabled ? document.querySelector('[data-action="hint"]') : undoButton
+    nextButton.focus({ preventScroll: true })
+  }
 }
 
 async function playMoveSequence(moved, automatic, message, signal) {
@@ -285,20 +291,21 @@ async function playMoveSequence(moved, automatic, message, signal) {
   }
 }
 
-function presentMove(moved, automatic, message) {
+function presentMove(moved, automatic, message, { preview = false } = {}) {
   const { settings, session } = state
   const motionAllowed = boardView.canAnimate()
   const animate = moved && motionAllowed && settings.animation
-  const celebrate = session.won && motionAllowed && settings.winEffect !== 'off'
+  const celebrate = (session.won || preview) && motionAllowed && settings.winEffect !== 'off'
   if (!animate && !celebrate) {
     render(message)
-    if (session.won) openWin()
+    if (session.won && !preview) openWin()
     return
   }
 
   const controller = new AbortController()
-  const sequence = { controller, message }
+  const sequence = { controller, message, preview }
   presentation = sequence
+  if (preview) stopClock()
   boardElement.setAttribute('aria-busy', 'true')
   skipButton.hidden = !celebrate && automatic.length < 3
 
@@ -306,7 +313,7 @@ function presentMove(moved, automatic, message) {
     if (animate) await playMoveSequence(moved, automatic, message, controller.signal)
     else render(message)
     if (!controller.signal.aborted && celebrate && boardView.canAnimate()) {
-      announce('Deal won.')
+      announce(preview ? 'Previewing the win animation.' : 'Deal won.')
       await boardView.celebrate(settings.winEffect, controller.signal)
     }
   }
@@ -314,6 +321,15 @@ function presentMove(moved, automatic, message) {
   play().catch(error => console.warn('FreeCell could not play an animation.', error)).finally(() => {
     if (presentation === sequence) finishPresentation(true)
   })
+}
+
+function previewCelebration() {
+  if (presentation || !boardView.canAnimate()) return
+  if (state.settings.winEffect === 'off') {
+    announce('Choose a win animation in Settings to preview it.')
+    return
+  }
+  presentMove(null, [], statusOutput.textContent, { preview: true })
 }
 
 function undo() {
@@ -648,7 +664,7 @@ function showSettings() {
     settingControl('theme', 'Table color', [['green', 'Green'], ['blue', 'Blue'], ['plum', 'Plum']]),
     settingControl('deck', 'Card face', [['classic', 'Classic'], ['large', 'Large print']]),
     settingControl('animation', 'Animate moves'),
-    settingControl('winEffect', 'Win animation', [['bounce', 'Bouncing cards'], ['butterflies', 'Paper butterflies'], ['off', 'Off']]),
+    settingControl('winEffect', 'Win animation', winEffectOptions),
     settingControl('sound', 'Play sounds'),
     settingControl('autoHome', 'Automatically move safe cards home'), settingControl('timer', 'Show timer'),
   )
@@ -732,6 +748,9 @@ document.addEventListener('keydown', event => {
   } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'h') {
     event.preventDefault()
     showHint()
+  } else if (!event.repeat && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'v') {
+    event.preventDefault()
+    previewCelebration()
   }
 })
 
