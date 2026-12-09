@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'ps-web-games-freecell-shell-'
 // Bump this revision with any app shell or install asset change.
-const CACHE_NAME = CACHE_PREFIX + 'v5'
+const CACHE_NAME = CACHE_PREFIX + 'v6'
 const scope = new URL(self.registration.scope)
 const indexUrl = new URL('index.html', scope).href
 const shellUrls = new Set([
@@ -16,6 +16,8 @@ const shellUrls = new Set([
   'pwa.js',
   'manifest.webmanifest',
   'icons/icon.svg',
+].map(path => new URL(path, scope).href))
+const installIcons = new Set([
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/maskable-512.png',
@@ -25,7 +27,8 @@ const shellUrls = new Set([
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME)
-    await cache.addAll([...shellUrls].map(url => new Request(url, { cache: 'reload' })))
+    const mode = self.registration.active ? 'reload' : 'default'
+    await cache.addAll([...shellUrls].map(url => new Request(url, { cache: mode })))
   })())
 })
 
@@ -54,11 +57,17 @@ self.addEventListener('fetch', event => {
   const appNavigation = request.mode === 'navigate' &&
     (assetUrl === scope.href || assetUrl === indexUrl)
 
-  if (!appNavigation && !shellUrls.has(assetUrl)) return
+  if (!appNavigation && !shellUrls.has(assetUrl) && !installIcons.has(assetUrl)) return
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME)
     const cached = await cache.match(appNavigation ? indexUrl : assetUrl)
-    return cached ?? fetch(request)
+    if (cached) return cached
+
+    const response = await fetch(request)
+    if (installIcons.has(assetUrl) && response.ok) {
+      await cache.put(assetUrl, response.clone()).catch(() => {})
+    }
+    return response
   })())
 })

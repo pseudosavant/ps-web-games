@@ -406,9 +406,9 @@ h1 {
 }
 
 .card-art-large, .card-index-large,
-:is(.board, .win-layer)[data-deck="large"] :is(.card-art-classic, .card-index-classic) { display: none; }
+.board[data-deck="large"] :is(.card-art-classic, .card-index-classic) { display: none; }
 
-:is(.board, .win-layer)[data-deck="large"] :is(.card-art-large, .card-index-large) { display: inline; }
+.board[data-deck="large"] :is(.card-art-large, .card-index-large) { display: inline; }
 
 @container (max-width: 30rem) {
   .board-layout { --pile-step: max(16px, calc(var(--card-width) * .414)); }
@@ -513,58 +513,8 @@ h1 {
 .win-layer {
   position: fixed;
   z-index: 9;
-  inset: 0;
-  overflow: hidden;
+  inset: 0 auto auto 0;
   pointer-events: none;
-}
-
-.win-flyer, .win-pile { position: absolute; border-radius: clamp(3px, .5vw, 7px); }
-.win-flyer { opacity: 0; }
-.win-flyer > .card-face, .win-pile > .card-face { box-shadow: 0 3px 7px #0008; }
-
-.win-butterfly {
-  position: absolute;
-  inset: 14% -13%;
-  perspective: 400px;
-  opacity: 0;
-}
-
-.win-butterfly::after {
-  position: absolute;
-  inset: 35% 48.5% 22%;
-  border-radius: 50%;
-  background: #73563f;
-  content: '';
-}
-
-.win-wing {
-  position: absolute;
-  inset-block: 0;
-  width: 50%;
-  overflow: hidden;
-  background: #fbf5e7;
-}
-
-.win-wing.left {
-  inset-inline-start: 0;
-  transform-origin: right center;
-  clip-path: polygon(100% 49%, 68% 15%, 26% 4%, 0 19%, 7% 46%, 34% 57%, 15% 68%, 23% 91%, 54% 94%, 79% 75%);
-}
-
-.win-wing.right {
-  inset-inline-end: 0;
-  transform-origin: left center;
-  clip-path: polygon(0 49%, 32% 15%, 74% 4%, 100% 19%, 93% 46%, 66% 57%, 85% 68%, 77% 91%, 46% 94%, 21% 75%);
-}
-
-.win-wing .card-face { width: 200%; }
-.win-wing.right .card-face { transform: translateX(-50%); }
-
-.win-wing::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(120deg, transparent 20%, #a78a5830 49%, #fff9 51%, transparent 54%);
-  content: '';
 }
 
 .skip-motion {

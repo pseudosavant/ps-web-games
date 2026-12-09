@@ -6,11 +6,17 @@ import {
 import { decodePosition, encodePosition } from './position.js'
 import { setupPwa } from './pwa.js'
 import { loadState, saveState, SaveConflictError } from './storage.js'
-import { winEffectOptions } from './win-effects.js'
 
 const ranks = ['ace', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king']
 const suits = ['clubs', 'diamonds', 'hearts', 'spades']
-const defaults = Object.freeze({ theme: 'green', deck: 'classic', animation: true, winEffect: 'bounce', sound: false, autoHome: true, timer: true })
+const namedWinEffects = [
+  ['bounce', 'Bouncing cards'],
+  ['butterflies', 'Paper butterflies'],
+  ['fountain', 'Card fountain'],
+  ['spiral', 'Card spiral'],
+]
+const winEffectOptions = [['random', 'Random'], ...namedWinEffects, ['off', 'Off']]
+const defaults = Object.freeze({ theme: 'green', deck: 'classic', animation: true, winEffect: 'random', sound: false, autoHome: true, timer: true })
 const emptyStats = Object.freeze({ wins: 0, losses: 0, streak: 0, bestWinStreak: 0, bestLossStreak: 0, bestTime: null, fewestMoves: null })
 
 const dealOutput = document.querySelector('#deal-number')
@@ -95,7 +101,7 @@ function moveCount() {
 
 function startClock() {
   const { elapsed, won } = state.session
-  const canRun = !won && !document.hidden && !dialog.open && !presentation?.preview
+  const canRun = !won && !document.hidden && !dialog.open
   if (canRun && runningSince === null && (moveCount() > 0 || elapsed > 0)) {
     runningSince = performance.now()
   }
@@ -264,16 +270,15 @@ function moveCards(move) {
 
 function finishPresentation(showResult = false) {
   if (!presentation) return
-  const { controller, message, preview } = presentation
+  const { controller, message, effect } = presentation
   presentation = null
   controller.abort()
   boardView.cancelMoves()
   boardElement.removeAttribute('aria-busy')
   const skipWasFocused = document.activeElement === skipButton
   skipButton.hidden = true
-  if (preview) startClock()
   render(message)
-  if (showResult && state.session.won && !preview) openWin()
+  if (showResult && state.session.won) openWin(effect)
   else if (skipWasFocused) {
     const nextButton = undoButton.disabled ? document.querySelector('[data-action="hint"]') : undoButton
     nextButton.focus({ preventScroll: true })
@@ -287,25 +292,30 @@ async function playMoveSequence(moved, automatic, message, signal) {
   for (const move of automatic) {
     if (signal.aborted) return
     board = applyMove(board, move)
-    await render(undefined, { board, duration: foundationDuration })
+    await boardView.render({ board, settings: state.settings, duration: foundationDuration })
   }
 }
 
-function presentMove(moved, automatic, message, { preview = false } = {}) {
+function selectWinEffect(setting) {
+  if (setting !== 'random') return setting
+  return namedWinEffects[Math.floor(Math.random() * namedWinEffects.length)][0]
+}
+
+function presentMove(moved, automatic, message, replayEffect) {
   const { settings, session } = state
+  const effect = session.won ? replayEffect ?? selectWinEffect(settings.winEffect) : 'off'
   const motionAllowed = boardView.canAnimate()
   const animate = moved && motionAllowed && settings.animation
-  const celebrate = (session.won || preview) && motionAllowed && settings.winEffect !== 'off'
+  const celebrate = motionAllowed && effect !== 'off'
   if (!animate && !celebrate) {
     render(message)
-    if (session.won && !preview) openWin()
+    if (session.won) openWin(effect)
     return
   }
 
   const controller = new AbortController()
-  const sequence = { controller, message, preview }
+  const sequence = { controller, message, effect }
   presentation = sequence
-  if (preview) stopClock()
   boardElement.setAttribute('aria-busy', 'true')
   skipButton.hidden = !celebrate && automatic.length < 3
 
@@ -313,23 +323,14 @@ function presentMove(moved, automatic, message, { preview = false } = {}) {
     if (animate) await playMoveSequence(moved, automatic, message, controller.signal)
     else render(message)
     if (!controller.signal.aborted && celebrate && boardView.canAnimate()) {
-      announce(preview ? 'Previewing the win animation.' : 'Deal won.')
-      await boardView.celebrate(settings.winEffect, controller.signal)
+      announce('Deal won.')
+      await boardView.celebrate(effect, controller.signal)
     }
   }
 
   play().catch(error => console.warn('FreeCell could not play an animation.', error)).finally(() => {
     if (presentation === sequence) finishPresentation(true)
   })
-}
-
-function previewCelebration() {
-  if (presentation || !boardView.canAnimate()) return
-  if (state.settings.winEffect === 'off') {
-    announce('Choose a win animation in Settings to preview it.')
-    return
-  }
-  presentMove(null, [], statusOutput.textContent, { preview: true })
 }
 
 function undo() {
@@ -586,11 +587,11 @@ function sharePosition() {
   return copyLink(url, 'Share this position', 'Position link', 'Position link copied.')
 }
 
-function openWin() {
+function openWin(effect) {
   const result = paragraph(`You cleared deal ${state.session.number} in ${moveCount()} moves and ${timeLabel(elapsed())}.`)
   const buttons = [{ label: 'View board' }]
-  if (state.settings.winEffect !== 'off' && boardView.canAnimate()) {
-    buttons.push({ label: 'Replay animation', run: () => presentMove(null, [], 'Deal won.') })
+  if (effect !== 'off' && boardView.canAnimate()) {
+    buttons.push({ label: 'Replay animation', run: () => presentMove(null, [], 'Deal won.', effect) })
   }
   buttons.push(
     { label: 'Replay deal', run: () => setDeal(state.session.number, true) },
@@ -740,6 +741,7 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => {
   if (!ready || dialog.open || event.defaultPrevented || event.target.matches('input, textarea, select, [contenteditable]')) return
   if (event.key === 'Escape') {
+    if (presentation) event.preventDefault()
     if (menu?.open) menu.open = false
     else cancel()
   } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
@@ -748,9 +750,6 @@ document.addEventListener('keydown', event => {
   } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'h') {
     event.preventDefault()
     showHint()
-  } else if (!event.repeat && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'v') {
-    event.preventDefault()
-    previewCelebration()
   }
 })
 

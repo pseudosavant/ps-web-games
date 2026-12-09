@@ -1,5 +1,4 @@
 import { courtFigures, courtPalettes } from './court-art.js'
-import { playCelebration } from './win-effects.js'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const RED_INK = '#941f35'
@@ -190,7 +189,7 @@ function makeSlot(zone, index) {
   return { button, emptyFace: createEmptySlot(zone, index), id: undefined }
 }
 
-function setSlot(slot, id) {
+function setSlot(slot, id, copyCardFace) {
   if (slot.id === id) return
   const { button } = slot
   const { zone, index } = locationOf(button)
@@ -203,7 +202,7 @@ function setSlot(slot, id) {
   const detail = id === null ? 'empty' : cardName(id)
   const name = zone === 'cell' ? `Free cell ${index + 1}` : `${SUITS[index].name} foundation`
   button.setAttribute('aria-label', `${name}, ${detail}`)
-  button.replaceChildren(id === null ? slot.emptyFace : createCard(id))
+  button.replaceChildren(id === null ? slot.emptyFace : copyCardFace(id))
 }
 
 function makeColumn(index) {
@@ -251,7 +250,7 @@ function visibleCards(root) {
 }
 
 function animateMoves(cards, before, duration) {
-  const animations = []
+  const moves = []
   for (const [id, button] of cards) {
     const start = before.get(id)
     if (!start || typeof button.animate !== 'function') continue
@@ -259,12 +258,12 @@ function animateMoves(cards, before, duration) {
     const x = start.left - end.left
     const y = start.top - end.top
     if (Math.abs(x) < 1 && Math.abs(y) < 1) continue
-    animations.push(button.animate([
-      { transform: `translate(${x}px, ${y}px)`, zIndex: 3 },
-      { transform: 'translate(0, 0)', zIndex: 3 },
-    ], { duration, easing: 'cubic-bezier(.22,.67,.27,1)' }))
+    moves.push({ button, x, y })
   }
-  return animations
+  return moves.map(({ button, x, y }) => button.animate([
+    { transform: `translate(${x}px, ${y}px)`, zIndex: 3 },
+    { transform: 'translate(0, 0)', zIndex: 3 },
+  ], { duration, easing: 'cubic-bezier(.22,.67,.27,1)' }))
 }
 
 export function createBoardView(root, { activate, drop, cancel, quickMove }) {
@@ -295,7 +294,7 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
   let moveAnimations = []
   let tabStop = topButtons[0]
   let drag
-  let scrollFrame
+  let dragFrame
   let skipPointerClick = false
   tabStop.tabIndex = 0
 
@@ -336,19 +335,32 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
     moveAnimations = []
   }
 
+  function copyCardFace(id) {
+    return cardButtons.get(id)?.firstElementChild.cloneNode(true) ?? createCard(id)
+  }
+
   async function celebrate(effect, signal) {
+    const { playCelebration } = await import('./win-effects.js')
+    if (signal.aborted) return
     const slots = foundations.map(({ button }) => button.getBoundingClientRect())
-    root.classList.add('is-celebrating')
+    let started = false
     try {
-      await playCelebration({ effect, slots, deck: root.dataset.deck, createCard, signal })
+      await playCelebration({
+        effect, slots, deck: root.dataset.deck, createCard: copyCardFace, signal,
+        onStart() {
+          started = true
+          root.classList.add('is-celebrating')
+        },
+      })
     } finally {
-      root.classList.remove('is-celebrating')
+      if (started) root.classList.remove('is-celebrating')
     }
   }
 
   function render({ board, selection, destinations = [], hint, settings, duration = 0 }) {
-    document.documentElement.dataset.theme = settings.theme
-    root.dataset.deck = settings.deck
+    const theme = document.documentElement.dataset
+    if (theme.theme !== settings.theme) theme.theme = settings.theme
+    if (root.dataset.deck !== settings.deck) root.dataset.deck = settings.deck
     selectedLocation = selection?.from
     const newSignature = JSON.stringify([board.columns, board.cells, board.foundations])
 
@@ -360,13 +372,14 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
       const activeLocation = active?.dataset.zone ? locationOf(active) : null
       const activeCard = active?.dataset.cardId === undefined ? null : Number(active.dataset.cardId)
 
-      board.cells.forEach((id, index) => setSlot(cells[index], id))
-      board.foundations.forEach((rank, index) => setSlot(foundations[index], rank ? index * 13 + rank - 1 : null))
+      board.cells.forEach((id, index) => setSlot(cells[index], id, copyCardFace))
+      board.foundations.forEach((rank, index) => setSlot(foundations[index], rank ? index * 13 + rank - 1 : null, copyCardFace))
       board.columns.forEach((ids, index) => setColumn(columns[index], ids, index, cardButtons))
       signature = newSignature
 
-      const cards = visibleCards(root)
-      if (active && document.activeElement !== active) {
+      const focusMoved = active && document.activeElement !== active
+      const cards = before || focusMoved ? visibleCards(root) : null
+      if (focusMoved) {
         const next = cards.get(activeCard) ?? elementAt(activeLocation) ?? topButtons[0]
         setTabStop(next)
         next.focus({ preventScroll: true })
@@ -471,16 +484,20 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
     }
   }
 
-  function frameScroll() {
-    scrollFrame = undefined
+  function updateDragFrame() {
+    dragFrame = undefined
     if (!drag?.preview) return
     const margin = Math.min(62, window.innerHeight / 6)
     const speed = drag.y < margin ? (drag.y - margin) / 4 : Math.max(0, drag.y - window.innerHeight + margin) / 4
-    if (Math.abs(speed) < 1) return
-    const top = window.scrollY
-    window.scrollBy(0, speed)
+    let scrolled = false
+    if (Math.abs(speed) >= 1) {
+      const top = window.scrollY
+      window.scrollBy(0, speed)
+      scrolled = window.scrollY !== top
+    }
     markDragTarget()
-    if (window.scrollY !== top) scrollFrame = requestAnimationFrame(frameScroll)
+    drag.preview.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0)`
+    if (scrolled) dragFrame = requestAnimationFrame(updateDragFrame)
   }
 
   function startPreview() {
@@ -501,8 +518,8 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
   function stopDrag() {
     const finished = drag
     drag = undefined
-    if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
-    scrollFrame = undefined
+    if (dragFrame !== undefined) cancelAnimationFrame(dragFrame)
+    dragFrame = undefined
     if (!finished?.preview) return finished
     finished.preview.remove()
     finished.target?.classList.remove('is-drag-over')
@@ -535,9 +552,7 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
       root.setPointerCapture(event.pointerId)
       startPreview()
     }
-    drag.preview.style.transform = `translate(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px)`
-    markDragTarget()
-    if (scrollFrame === undefined) scrollFrame = requestAnimationFrame(frameScroll)
+    if (dragFrame === undefined) dragFrame = requestAnimationFrame(updateDragFrame)
   })
 
   window.addEventListener('pointerup', event => {
