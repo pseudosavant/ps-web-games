@@ -3,12 +3,13 @@ import {
   applyAutoHome, applyMove, cardRank, cardSuit, getHint, isDealNumber, isValidBoard,
   isWon, legalMoves, newDeal, randomDealNumber,
 } from './engine.js'
+import { decodePosition, encodePosition } from './position.js'
 import { setupPwa } from './pwa.js'
 import { loadState, saveState, SaveConflictError } from './storage.js'
 
 const ranks = ['ace', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king']
 const suits = ['clubs', 'diamonds', 'hearts', 'spades']
-const defaults = Object.freeze({ theme: 'green', deck: 'classic', animation: true, sound: false, autoHome: true, timer: true })
+const defaults = Object.freeze({ theme: 'green', deck: 'classic', animation: true, winEffect: 'bounce', sound: false, autoHome: true, timer: true })
 const emptyStats = Object.freeze({ wins: 0, losses: 0, streak: 0, bestWinStreak: 0, bestLossStreak: 0, bestTime: null, fewestMoves: null })
 
 const dealOutput = document.querySelector('#deal-number')
@@ -22,6 +23,8 @@ const dialogContent = document.querySelector('#dialog-content')
 const dialogActions = document.querySelector('#dialog-actions')
 const undoButton = document.querySelector('[data-action="undo"]')
 const installButton = document.querySelector('[data-action="install"]')
+const skipButton = document.querySelector('[data-action="skip-motion"]')
+const boardElement = document.querySelector('#board')
 
 let state = { session: null, settings: defaults, stats: emptyStats }
 let revision = 0
@@ -33,8 +36,9 @@ let saveTask = null
 let soundContext = null
 let updateReady = false
 let ready = false
+let presentation = null
 
-const boardView = createBoardView(document.querySelector('#board'), { activate, drop: moveCards, cancel, quickMove })
+const boardView = createBoardView(boardElement, { activate, drop: moveCards, cancel, quickMove })
 const pwa = setupPwa({
   onInstallAvailable(mode) { installButton.hidden = mode === 'installed' },
   onUpdateAvailable() {
@@ -44,7 +48,7 @@ const pwa = setupPwa({
 })
 
 function newSession(number, hasPlayed = false) {
-  return { number, board: newDeal(number), history: [], elapsed: 0, hasPlayed, won: false }
+  return { number, board: newDeal(number), history: [], startMoves: 0, elapsed: 0, hasPlayed, won: false }
 }
 
 function normalizeState(saved) {
@@ -55,6 +59,7 @@ function normalizeState(saved) {
   }
   if (['green', 'blue', 'plum'].includes(saved.settings?.theme)) settings.theme = saved.settings.theme
   if (['classic', 'large'].includes(saved.settings?.deck)) settings.deck = saved.settings.deck
+  if (['bounce', 'butterflies', 'off'].includes(saved.settings?.winEffect)) settings.winEffect = saved.settings.winEffect
 
   const stats = { ...emptyStats }
   for (const key of Object.keys(emptyStats)) {
@@ -70,6 +75,7 @@ function normalizeState(saved) {
       number: restored.number,
       board: restored.board,
       history,
+      startMoves: Number.isSafeInteger(restored.startMoves) && restored.startMoves >= 0 ? restored.startMoves : 0,
       elapsed: Number.isFinite(restored.elapsed) ? Math.max(restored.elapsed, 0) : 0,
       hasPlayed: Boolean(restored.hasPlayed),
       won: isWon(restored.board),
@@ -82,8 +88,13 @@ function elapsed() {
   return state.session.elapsed + (runningSince === null ? 0 : performance.now() - runningSince)
 }
 
+function moveCount() {
+  return state.session.startMoves + state.session.history.length
+}
+
 function startClock() {
-  if (state.session.hasPlayed && !state.session.won && runningSince === null && !document.hidden && !dialog.open) {
+  const { elapsed, won } = state.session
+  if ((moveCount() > 0 || elapsed > 0) && !won && runningSince === null && !document.hidden && !dialog.open) {
     runningSince = performance.now()
   }
 }
@@ -122,9 +133,11 @@ async function flushSaves() {
         const saved = await loadState().catch(() => null)
         if (saved) {
           saveRequested = false
+          finishPresentation()
           restore(saved)
           if (dialog.open) dialog.close()
           render('Resumed the game saved in another window.')
+          syncAddress()
           return
         }
       }
@@ -169,20 +182,27 @@ function announce(message) {
   statusOutput.textContent = message
 }
 
-function render(message) {
-  const { number, board, history, won } = state.session
+function render(message, { board = state.session.board, duration } = {}) {
+  const { number, history, won } = state.session
   dealOutput.textContent = String(number)
-  moveOutput.textContent = String(history.length)
+  moveOutput.textContent = String(moveCount())
   undoButton.disabled = won || history.length === 0
   refreshTime()
   const destinations = selection ? selectMoves(selection.from, selection.count).map(move => move.to) : []
-  boardView.render({ board, selection, destinations, hint, settings: state.settings })
-  if (won) announce('Deal won.')
+  const animation = boardView.render({ board, selection, destinations, hint, settings: state.settings, duration })
+  if (presentation) {
+    if (message !== undefined) announce(message)
+  } else if (won) announce('Deal won.')
   else if (legalMoves(board).length === 0) announce('No moves left. Undo a move or try another deal.')
   else if (message !== undefined) announce(message)
+  return animation
 }
 
 function cancel() {
+  if (presentation) {
+    finishPresentation(true)
+    return
+  }
   if (!selection && !hint) return
   hint = null
   selection = null
@@ -190,7 +210,7 @@ function cancel() {
 }
 
 function activate(location, count) {
-  if (!ready || state.session.won) return
+  if (!ready || presentation || state.session.won) return
   if (selection && sameLocation(selection.from, location) && selection.count === count) {
     cancel()
     return
@@ -209,14 +229,14 @@ function activate(location, count) {
 }
 
 function quickMove(from, count) {
-  if (!ready || count !== 1) return
+  if (!ready || presentation || count !== 1) return
   const moves = selectMoves(from, count)
   const move = moves.find(option => option.to.zone === 'foundation') ?? moves.find(option => option.to.zone === 'cell')
   if (move) moveCards(move)
 }
 
 function moveCards(move) {
-  if (!ready || state.session.won) return false
+  if (!ready || presentation || state.session.won) return false
   const { session, settings } = state
   const moved = applyMove(session.board, move)
   if (!moved) {
@@ -224,7 +244,7 @@ function moveCards(move) {
     return false
   }
   const description = moveName(move)
-  const board = settings.autoHome ? applyAutoHome(moved).board : moved
+  const { board, moves: automatic } = settings.autoHome ? applyAutoHome(moved) : { board: moved, moves: [] }
   const won = isWon(board)
   state.session = { ...session, board, won, hasPlayed: true, history: [...session.history, session.board] }
   selection = null
@@ -233,26 +253,84 @@ function moveCards(move) {
     stopClock()
     recordOutcome(true)
   } else startClock()
-  render(description.replace(/^Move /, 'Moved '))
   playSound(won)
+  syncAddress()
   requestSave()
-  if (won) openWin()
+  presentMove(moved, automatic, description.replace(/^Move /, 'Moved '))
   return true
+}
+
+function finishPresentation(showResult = false) {
+  if (!presentation) return
+  const { controller, message } = presentation
+  presentation = null
+  controller.abort()
+  boardView.cancelMoves()
+  boardElement.removeAttribute('aria-busy')
+  const skipWasFocused = document.activeElement === skipButton
+  skipButton.hidden = true
+  render(message)
+  if (showResult && state.session.won) openWin()
+  else if (skipWasFocused) undoButton.focus({ preventScroll: true })
+}
+
+async function playMoveSequence(moved, automatic, message, signal) {
+  let board = moved
+  const foundationDuration = automatic.length > 16 ? 145 : 170
+  await render(automatic.length ? 'Moving cards to the foundations.' : message, { board, duration: 245 })
+  for (const move of automatic) {
+    if (signal.aborted) return
+    board = applyMove(board, move)
+    await render(undefined, { board, duration: foundationDuration })
+  }
+}
+
+function presentMove(moved, automatic, message) {
+  const { settings, session } = state
+  const motionAllowed = boardView.canAnimate()
+  const animate = moved && motionAllowed && settings.animation
+  const celebrate = session.won && motionAllowed && settings.winEffect !== 'off'
+  if (!animate && !celebrate) {
+    render(message)
+    if (session.won) openWin()
+    return
+  }
+
+  const controller = new AbortController()
+  const sequence = { controller, message }
+  presentation = sequence
+  boardElement.setAttribute('aria-busy', 'true')
+  skipButton.hidden = !celebrate && automatic.length < 3
+
+  async function play() {
+    if (animate) await playMoveSequence(moved, automatic, message, controller.signal)
+    else render(message)
+    if (!controller.signal.aborted && celebrate && boardView.canAnimate()) {
+      announce('Deal won.')
+      await boardView.celebrate(settings.winEffect, controller.signal)
+    }
+  }
+
+  play().catch(error => console.warn('FreeCell could not play an animation.', error)).finally(() => {
+    if (presentation === sequence) finishPresentation(true)
+  })
 }
 
 function undo() {
   const { session } = state
   if (session.won || session.history.length === 0) return
+  finishPresentation()
   state.session = { ...session, board: session.history.at(-1), history: session.history.slice(0, -1) }
   selection = null
   hint = null
-  render('Move undone.')
+  render('Move undone.', { duration: state.settings.animation ? 245 : 0 })
+  syncAddress()
   requestSave()
 }
 
 function showHint() {
   const { session } = state
-  if (session.won) return
+  if (presentation || session.won) return
   selection = null
   hint = getHint(session.board, session.history.at(-1))
   render(hint ? moveName(hint) : 'No moves left. Undo a move or try another deal.')
@@ -265,7 +343,7 @@ function recordOutcome(won) {
     stats.streak = Math.max(0, stats.streak) + 1
     stats.bestWinStreak = Math.max(stats.bestWinStreak, stats.streak)
     const time = Math.round(elapsed())
-    const moves = state.session.history.length
+    const moves = moveCount()
     stats.bestTime = Math.min(stats.bestTime ?? time, time)
     stats.fewestMoves = Math.min(stats.fewestMoves ?? moves, moves)
   } else {
@@ -276,16 +354,21 @@ function recordOutcome(won) {
   state.stats = stats
 }
 
-function setDeal(number, restart = false) {
-  const { session } = state
-  const url = new URL(location.href)
-  if (url.searchParams.has('deal') && url.searchParams.get('deal') !== String(number)) clearDealParameter()
+function beginSession(session, message) {
+  finishPresentation()
   stopClock()
-  state.session = newSession(number, restart && !session.won && session.hasPlayed)
+  state.session = session
   selection = null
   hint = null
-  render(`Deal ${number} ready.`)
+  startClock()
+  render(message)
+  syncAddress()
   requestSave()
+}
+
+function setDeal(number, restart = false) {
+  const { session } = state
+  beginSession(newSession(number, restart && !session.won && session.hasPlayed), `Deal ${number} ready.`)
 }
 
 function canAbandon() {
@@ -293,22 +376,95 @@ function canAbandon() {
 }
 
 function switchDeal(number, fromLink = false) {
-  if (fromLink && number === state.session.number) return
+  if (fromLink && number === state.session.number) {
+    syncAddress()
+    return
+  }
   if (!canAbandon()) {
     setDeal(number)
     return
   }
   showDialog(`Start deal ${number}?`, paragraph('Starting this deal records the current game as a loss.'), [
-    { label: 'Keep playing', run: () => { if (fromLink) clearDealParameter() } },
-    { label: 'Start deal', primary: true, run: () => { recordOutcome(false); setDeal(number) } },
+    { label: 'Keep playing' },
+    { label: 'Start deal', primary: true, run: () => {
+      recordOutcome(false)
+      setDeal(number)
+    } },
   ])
-  if (fromLink) dialog.addEventListener('close', clearDealParameter, { once: true })
+  if (fromLink) dialog.addEventListener('close', syncAddress, { once: true })
 }
 
-function clearDealParameter() {
+function positionToken() {
+  const { number, board, hasPlayed } = state.session
+  return encodePosition({
+    number, board, hasPlayed,
+    moves: Math.min(0xffffffff, moveCount()),
+    seconds: Math.min(0xffffffff, Math.floor(elapsed() / 1000)),
+  })
+}
+
+function syncAddress() {
   const url = new URL(location.href)
-  url.searchParams.delete('deal')
-  history.replaceState(history.state, '', url)
+  if (state.session.hasPlayed || state.session.won) {
+    url.searchParams.delete('deal')
+    url.hash = `p=${positionToken()}`
+  } else {
+    url.searchParams.set('deal', String(state.session.number))
+    if (url.hash.startsWith('#p=')) url.hash = ''
+  }
+  if (url.href === location.href) return
+  try {
+    history.replaceState(history.state, '', url)
+  } catch {
+    // Some browsers limit the frequency of address changes. The share action still works.
+  }
+}
+
+function boardsMatch(first, second) {
+  return JSON.stringify(first) === JSON.stringify(second)
+}
+
+function switchPosition(position) {
+  const { number, board, moves, seconds, hasPlayed } = position
+  if (number === state.session.number && moves === moveCount() && boardsMatch(board, state.session.board)) {
+    syncAddress()
+    return
+  }
+  const won = isWon(board)
+  const open = () => beginSession({
+    number, board, history: [], startMoves: moves, elapsed: seconds * 1000, won,
+    hasPlayed: hasPlayed || won || !boardsMatch(board, newDeal(number)),
+  }, `Opened the saved position for deal ${number}.`)
+
+  if (!canAbandon()) {
+    open()
+    return
+  }
+  showDialog('Open saved position?', paragraph('This position will become your active game. To return to your current board later, keep playing and copy its position link first.'), [
+    { label: 'Keep playing' },
+    { label: 'Open position', primary: true, run: open },
+  ])
+  dialog.addEventListener('close', syncAddress, { once: true })
+}
+
+function openAddress() {
+  const url = new URL(location.href)
+  if (url.hash.startsWith('#p=')) {
+    const position = decodePosition(url.hash.slice(3))
+    if (position) switchPosition(position)
+    else {
+      syncAddress()
+      announce('This position link is invalid. Your active game is ready.')
+    }
+    return
+  }
+  const deal = url.searchParams.get('deal')
+  if (deal !== null && /^[0-9]{1,7}$/.test(deal) && isDealNumber(Number(deal))) {
+    switchDeal(Number(deal), true)
+    return
+  }
+  syncAddress()
+  if (deal !== null) announce('That deal number is unavailable. Choose a number from 1 to 9,999,999.')
 }
 
 function newGame() {
@@ -383,32 +539,48 @@ function chooseDeal() {
   input.select()
 }
 
-async function shareDeal() {
-  const url = new URL('./', location.href)
-  url.searchParams.set('deal', String(state.session.number))
+async function copyLink(url, title, label, confirmation) {
   try {
     await navigator.clipboard.writeText(url.href)
-    announce(`Link copied for deal ${state.session.number}.`)
+    announce(confirmation)
   } catch {
-    const label = document.createElement('label')
+    const field = document.createElement('label')
     const input = document.createElement('input')
-    label.textContent = 'Deal link'
+    field.textContent = label
     input.type = 'url'
     input.readOnly = true
     input.value = url.href
-    label.append(input)
-    showDialog('Share this deal', label, [{ label: 'Close', primary: true }])
+    field.append(input)
+    showDialog(title, field, [{ label: 'Close', primary: true }])
+    input.focus()
     input.select()
   }
 }
 
+function shareDeal() {
+  const url = new URL('./', location.href)
+  const { number } = state.session
+  url.searchParams.set('deal', String(number))
+  return copyLink(url, 'Share this deal', 'Deal link', `Link copied for deal ${number}.`)
+}
+
+function sharePosition() {
+  const url = new URL('./', location.href)
+  url.hash = `p=${positionToken()}`
+  return copyLink(url, 'Share this position', 'Position link', 'Position link copied.')
+}
+
 function openWin() {
-  const result = paragraph(`You cleared deal ${state.session.number} in ${state.session.history.length} moves and ${timeLabel(elapsed())}.`)
-  showDialog('You won!', result, [
-    { label: 'View board' },
+  const result = paragraph(`You cleared deal ${state.session.number} in ${moveCount()} moves and ${timeLabel(elapsed())}.`)
+  const buttons = [{ label: 'View board' }]
+  if (state.settings.winEffect !== 'off' && boardView.canAnimate()) {
+    buttons.push({ label: 'Replay animation', run: () => presentMove(null, [], 'Deal won.') })
+  }
+  buttons.push(
     { label: 'Replay deal', run: () => setDeal(state.session.number, true) },
     { label: 'New game', primary: true, run: newGame },
-  ])
+  )
+  showDialog('You won!', result, buttons)
 }
 
 function showStats() {
@@ -475,7 +647,9 @@ function showSettings() {
   settings.append(
     settingControl('theme', 'Table color', [['green', 'Green'], ['blue', 'Blue'], ['plum', 'Plum']]),
     settingControl('deck', 'Card face', [['classic', 'Classic'], ['large', 'Large print']]),
-    settingControl('animation', 'Animate moves'), settingControl('sound', 'Play sounds'),
+    settingControl('animation', 'Animate moves'),
+    settingControl('winEffect', 'Win animation', [['bounce', 'Bouncing cards'], ['butterflies', 'Paper butterflies'], ['off', 'Off']]),
+    settingControl('sound', 'Play sounds'),
     settingControl('autoHome', 'Automatically move safe cards home'), settingControl('timer', 'Show timer'),
   )
   const buttons = [{ label: 'Done', primary: true }]
@@ -493,6 +667,7 @@ function showHelp() {
     paragraph('Build columns downward in alternating colors. Put any exposed card in an empty column or one card in each free cell. The more space you have, the longer the run you can move.'),
     paragraph('Select a card or run, then choose its destination. You can also drag it. Double-click an exposed card to send it to a legal foundation or a free cell.'),
     paragraph('Use the arrow keys to navigate the board. Press Enter or Space to select and move. Press H for a hint, Escape to clear the selection, and Ctrl+Z or Cmd+Z to undo.'),
+    paragraph('Bookmark the page or use Copy position link in More to return to this board. A shared position carries the move count and elapsed time. Undo is available for moves made after opening the position.'),
   )
   showDialog('How to play', rules, [{ label: 'Done', primary: true }])
 }
@@ -529,6 +704,8 @@ function playSound(won) {
 const actions = {
   new: newGame, 'select-deal': chooseDeal, restart: restartGame, undo, hint: showHint,
   stats: showStats, settings: showSettings, help: showHelp, install: installGame, share: shareDeal,
+  'share-position': sharePosition,
+  'skip-motion': () => finishPresentation(true),
 }
 
 document.addEventListener('click', event => {
@@ -537,7 +714,11 @@ document.addEventListener('click', event => {
     if (button && menu.contains(button)) menu.querySelector('summary').focus()
     menu.open = false
   }
-  if (ready && button && !button.disabled) actions[button.dataset.action]?.()
+  if (ready && button && !button.disabled) {
+    const action = button.dataset.action
+    if (!['skip-motion', 'undo', 'hint'].includes(action)) finishPresentation()
+    actions[action]?.()
+  }
 })
 
 document.addEventListener('keydown', event => {
@@ -555,10 +736,19 @@ document.addEventListener('keydown', event => {
 })
 
 dialog.addEventListener('close', startClock)
+window.addEventListener('hashchange', () => {
+  if (!ready) return
+  finishPresentation()
+  openAddress()
+})
+boardView.prefersReducedMotion.addEventListener('change', event => {
+  if (event.matches) finishPresentation(true)
+})
 
 document.addEventListener('visibilitychange', () => {
   if (!ready) return
   if (document.hidden) {
+    finishPresentation(true)
     stopClock()
     requestSave()
   } else startClock()
@@ -574,14 +764,6 @@ try {
 restore(saved)
 ready = true
 render(storageUnavailable ? 'This browser has disabled saved games.' : '')
-
-const linkedDeal = new URL(location.href).searchParams.get('deal')
-if (linkedDeal !== null) {
-  if (/^[0-9]{1,7}$/.test(linkedDeal) && isDealNumber(Number(linkedDeal))) switchDeal(Number(linkedDeal), true)
-  else {
-    clearDealParameter()
-    announce('That deal number is unavailable. Choose a number from 1 to 9,999,999.')
-  }
-}
+openAddress()
 if (!saved && !storageUnavailable) requestSave()
 setInterval(refreshTime, 1000)

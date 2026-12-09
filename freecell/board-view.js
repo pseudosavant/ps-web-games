@@ -1,3 +1,5 @@
+import { playCelebration } from './win-effects.js'
+
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const RED_INK = '#941f35'
 const BLACK_INK = '#172622'
@@ -78,11 +80,14 @@ function rankArt(rank, suit, x, y, size) {
 }
 
 function cardIndex(rank, suit, isLarge) {
-  const center = 14
-  const suitSize = isLarge ? 12.3 : 10.7
+  const rankSize = isLarge ? 21.5 : 19.4
+  const width = { A: .72, Q: .78, K: .72, 10: 1.08 }[rank] ?? .56
+  // Give single glyphs and the two-digit ten the same optical edge inset.
+  const center = 5.5 + rankSize * width / 2
+  const suitSize = isLarge ? 11.8 : 10.3
   const index = svgNode('g', { class: isLarge ? 'card-index-large' : 'card-index-classic' }, [
-    rankArt(rank, suit, center, isLarge ? 18.2 : 16.8, isLarge ? 21.5 : 19.4),
-    suitArt(suit, center - suitSize / 2, isLarge ? 19.7 : 18.1, suitSize),
+    rankArt(rank, suit, center, isLarge ? 21 : 19.5, rankSize),
+    suitArt(suit, center - suitSize / 2, isLarge ? 22.4 : 20.5, suitSize),
   ])
   const reversed = index.cloneNode(true)
   reversed.setAttribute('transform', 'rotate(180 42 57.75)')
@@ -133,7 +138,6 @@ function createCard(id) {
 
   return svgNode('svg', { class: 'card-face', viewBox: '0 0 84 115.5', 'aria-hidden': 'true', focusable: 'false' }, [
     svgNode('rect', { width: 84, height: 115.5, fill: '#fbf5e7' }),
-    svgNode('rect', { x: 1.7, y: 1.7, width: 80.6, height: 112.1, rx: 4.5, fill: 'none', stroke: '#d0b28e', 'stroke-width': '.65' }),
     svgNode('g', { class: 'card-art-classic' }, artwork),
     svgNode('g', { class: 'card-art-large' }, [
       rankArt(rank, suit, 42, 62, 38),
@@ -246,7 +250,8 @@ function visibleCards(root) {
   return new Map([...root.querySelectorAll('[data-card-id]')].map(button => [Number(button.dataset.cardId), button]))
 }
 
-function animateMoves(cards, before) {
+function animateMoves(cards, before, duration) {
+  const animations = []
   for (const [id, button] of cards) {
     const start = before.get(id)
     if (!start || typeof button.animate !== 'function') continue
@@ -254,11 +259,12 @@ function animateMoves(cards, before) {
     const x = start.left - end.left
     const y = start.top - end.top
     if (Math.abs(x) < 1 && Math.abs(y) < 1) continue
-    button.animate([
+    animations.push(button.animate([
       { transform: `translate(${x}px, ${y}px)`, zIndex: 3 },
       { transform: 'translate(0, 0)', zIndex: 3 },
-    ], { duration: 170, easing: 'cubic-bezier(.19,.74,.32,1)' })
+    ], { duration, easing: 'cubic-bezier(.22,.67,.27,1)' }))
   }
+  return animations
 }
 
 export function createBoardView(root, { activate, drop, cancel, quickMove }) {
@@ -286,6 +292,7 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   let signature
   let selectedLocation
+  let moveAnimations = []
   let tabStop = topButtons[0]
   let drag
   let scrollFrame
@@ -320,15 +327,35 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
     marked.add(element)
   }
 
-  function render({ board, selection, destinations = [], hint, settings }) {
+  function canAnimate() {
+    return !document.hidden && !prefersReducedMotion.matches && typeof root.animate === 'function'
+  }
+
+  function cancelMoves() {
+    for (const animation of moveAnimations) animation.cancel()
+    moveAnimations = []
+  }
+
+  async function celebrate(effect, signal) {
+    const slots = foundations.map(({ button }) => button.getBoundingClientRect())
+    root.classList.add('is-celebrating')
+    try {
+      await playCelebration({ effect, slots, deck: root.dataset.deck, createCard, signal })
+    } finally {
+      root.classList.remove('is-celebrating')
+    }
+  }
+
+  function render({ board, selection, destinations = [], hint, settings, duration = 0 }) {
     document.documentElement.dataset.theme = settings.theme
     root.dataset.deck = settings.deck
     selectedLocation = selection?.from
     const newSignature = JSON.stringify([board.columns, board.cells, board.foundations])
 
     if (newSignature !== signature) {
-      const shouldAnimate = Boolean(signature && settings.animation && !prefersReducedMotion.matches)
+      const shouldAnimate = Boolean(signature && duration && canAnimate())
       const before = shouldAnimate ? currentBounds(visibleCards(root)) : null
+      cancelMoves()
       const active = root.contains(document.activeElement) ? document.activeElement : null
       const activeLocation = active?.dataset.zone ? locationOf(active) : null
       const activeCard = active?.dataset.cardId === undefined ? null : Number(active.dataset.cardId)
@@ -346,7 +373,7 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
       } else if (!root.contains(tabStop)) {
         setTabStop(topButtons[0])
       }
-      if (before) animateMoves(cards, before)
+      if (before) moveAnimations = animateMoves(cards, before, duration)
     }
 
     for (const element of marked) {
@@ -364,6 +391,7 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
       mark(sourceButtons(hint.from, hint.count)[0], 'is-hint-source')
       mark(elementAt(hint.to, true), 'is-hint-target')
     }
+    return Promise.allSettled(moveAnimations.map(animation => animation.finished))
   }
 
   function targetButton(event) {
@@ -482,7 +510,7 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
   }
 
   root.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || drag) return
+    if (!event.isPrimary || event.button !== 0 || drag || root.getAttribute('aria-busy') === 'true') return
     const button = targetButton(event)
     const count = Number(button?.dataset.count)
     if (!count) return
@@ -529,5 +557,5 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
   })
   window.addEventListener('blur', stopDrag)
 
-  return { render }
+  return { render, canAnimate, cancelMoves, celebrate, prefersReducedMotion }
 }
