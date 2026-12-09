@@ -1,42 +1,14 @@
+import { cardRank, cardSuit, shuffledDeck } from '../shared/deck.js'
+export { cardRank, cardSuit, isDealNumber, randomDealNumber } from '../shared/deck.js'
+
 const ranksPerSuit = 13
 const cardCount = 52
 const zoneSizes = { column: 8, cell: 4, foundation: 4 }
 const oppositeSuits = [[1, 2], [0, 3], [0, 3], [1, 2]]
 
-export function isDealNumber(value) {
-  return Number.isInteger(value) && value >= 1 && value <= 9_999_999
-}
-
-export function randomDealNumber() {
-  return Math.floor(Math.random() * 9_999_999) + 1
-}
-
-export function cardRank(card) {
-  return card % ranksPerSuit + 1
-}
-
-export function cardSuit(card) {
-  return Math.floor(card / ranksPerSuit)
-}
-
 export function newDeal(dealNumber) {
-  if (!isDealNumber(dealNumber)) throw new RangeError('Invalid deal number')
-
-  const deck = Array.from({ length: cardCount }, (_, card) => card)
+  const deck = shuffledDeck(dealNumber)
   const columns = Array.from({ length: zoneSizes.column }, () => [])
-  let state = dealNumber
-
-  // Fisher-Yates driven by the Mulberry32 generator makes each deal repeatable.
-  for (let index = deck.length - 1; index > 0; index -= 1) {
-    state = (state + 0x6d2b79f5) >>> 0
-    let mixed = Math.imul(state ^ (state >>> 15), state | 1)
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
-    const random = ((mixed ^ (mixed >>> 14)) >>> 0) / 0x100000000
-    const swapIndex = Math.floor(random * (index + 1))
-    const card = deck[index]
-    deck[index] = deck[swapIndex]
-    deck[swapIndex] = card
-  }
 
   deck.forEach((card, index) => columns[index % columns.length].push(card))
   return {

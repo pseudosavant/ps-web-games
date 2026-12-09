@@ -83,6 +83,10 @@ p { margin: 0; color: var(--muted); }
   background: repeating-linear-gradient(110deg, #fbf5e708 0 1px, transparent 1px 16px), #225847;
 }
 
+.solitaire-art {
+  background: repeating-linear-gradient(110deg, #fbf5e708 0 1px, transparent 1px 16px), #683543;
+}
+
 .roll-art {
   background: repeating-linear-gradient(110deg, #fbf5e708 0 1px, transparent 1px 16px), #4b554a;
 }
@@ -104,4 +108,8 @@ footer {
 
 @media (max-width: 38rem) {
   .games { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 58rem) {
+  .games { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

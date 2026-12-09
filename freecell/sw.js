@@ -1,16 +1,19 @@
 const CACHE_PREFIX = 'ps-web-games-freecell-shell-'
 // Bump this revision with any app shell or install asset change.
-const CACHE_NAME = CACHE_PREFIX + 'v6'
+const CACHE_NAME = CACHE_PREFIX + 'v7'
 const scope = new URL(self.registration.scope)
 const indexUrl = new URL('index.html', scope).href
 const shellUrls = new Set([
   'index.html',
   'styles.css',
   'board-view.js',
-  'court-art.js',
+  '../shared/card-art.js',
+  '../shared/court-art.js',
+  '../shared/deck.js',
+  '../shared/pwa.js',
   'engine.js',
   'position.js',
-  'win-effects.js',
+  '../shared/win-effects.js',
   'main.js',
   'storage.js',
   'pwa.js',
@@ -33,7 +36,7 @@ self.addEventListener('install', event => {
 })
 
 self.addEventListener('message', event => {
-  if (event.data === 'freecell:activate-update') {
+  if (event.data === 'freecell:activate-update' || event.data === 'activate-update') {
     event.waitUntil(self.skipWaiting())
   }
 })

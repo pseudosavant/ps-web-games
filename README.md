@@ -2,6 +2,7 @@
 
 Free games you can play in your browser or install for offline play.
 
+- [Solitaire](https://pseudosavant.github.io/ps-web-games/solitaire/) plays classic Klondike with Draw 1 and Draw 3. It shares FreeCell's SVG deck and saves your deal and undo history for offline play.
 - [FreeCell](https://pseudosavant.github.io/ps-web-games/freecell/) plays on desktop and mobile with an original SVG deck. Its numbered deals, saved game, and settings work offline after the first successful load.
 - [Roll the World](https://pseudosavant.github.io/ps-web-games/roll-the-world/) is a desktop 3D game set in Bryant Park. Its map and renderer ship with the game. [Game details](./roll-the-world/README.md)
 

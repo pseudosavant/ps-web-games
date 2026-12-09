@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#271518">
+  <meta name="description" content="Play classic Klondike Solitaire with Draw 1 or Draw 3. Install to play offline.">
+  <title>Solitaire | PS Web Games</title>
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="modulepreload" href="../shared/card-art.js">
+  <link rel="modulepreload" href="../shared/court-art.js">
+  <link rel="modulepreload" href="../shared/deck.js">
+  <link rel="modulepreload" href="../shared/pwa.js">
+  <link rel="modulepreload" href="./engine.js">
+  <link rel="modulepreload" href="./board-view.js">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <main class="layout">
+    <header class="masthead">
+      <div class="heading">
+        <a class="home" href="../"><span aria-hidden="true">‹</span> All games</a>
+        <h1>Solitaire</h1>
+      </div>
+      <div class="toolbar" aria-label="Game controls" role="group">
+        <button type="button" class="primary" id="new-deal">New deal</button>
+        <button type="button" id="undo" disabled>Undo</button>
+        <button type="button" id="hint">Hint</button>
+        <details class="menu" id="menu">
+          <summary>More</summary>
+          <div class="menu-panel">
+            <button type="button" id="restart">Restart deal</button>
+            <button type="button" id="help">How to play</button>
+            <button type="button" id="install" hidden>Install app</button>
+            <button type="button" id="update" hidden>Apply app update</button>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <section class="table" aria-label="Klondike game table">
+      <div class="table-info">
+        <div class="deal-info">
+          <strong id="draw-mode">Draw 1</strong>
+          <span id="deal-number"></span>
+        </div>
+        <div class="progress-info">
+          <span>Moves <span id="move-count">0</span></span>
+          <span><span id="home-count">0</span> / 52 home</span>
+        </div>
+      </div>
+      <div class="board" id="board" role="group" aria-label="Cards">
+        <div class="top-row">
+          <p class="pile-heading stock-heading">Stock</p>
+          <p class="pile-heading waste-heading">Waste</p>
+          <p class="pile-heading foundation-heading">Foundations</p>
+          <div class="stock" id="stock"></div>
+          <div class="waste" id="waste"></div>
+          <div class="foundations" id="foundations" role="group" aria-label="Foundations"></div>
+        </div>
+        <div class="columns" id="columns"></div>
+      </div>
+      <div class="table-footer">
+        <p id="status" role="status"></p>
+        <button type="button" class="primary" id="finish" hidden>Finish game</button>
+        <button type="button" id="skip" class="skip" hidden>Skip animation</button>
+      </div>
+    </section>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <div id="dialog-body"></div>
+    <div class="dialog-actions" id="dialog-actions"></div>
+  </dialog>
+</body>
+</html>
