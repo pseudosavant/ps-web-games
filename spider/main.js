@@ -1,11 +1,16 @@
 import { cardName, createCard } from '../shared/card-art.js'
 import { boardKeys, button, gameShell, node, storage } from '../shared/classic-game.js'
+import { createPositionLinks } from '../shared/position-links.js'
 import { canDealRow, dealRow, faceId, getHintAdvice, makeDeal, move, packedStart, places, runAt, validDeal } from './engine.js'
+import { decodePosition, encodePosition } from './position.js'
 
 const store = storage('spider')
 const saved = store.read()
-let state = validDeal(saved?.board) ? saved.board : makeDeal(1)
-let history = Array.isArray(saved?.history) && saved.history.every(board => validDeal(board) && board.mode === state.mode) ? saved.history : []
+const restored = validDeal(saved?.board) ? saved : null
+let state = restored?.board ?? makeDeal(1)
+let history = Array.isArray(restored?.history) && restored.history.every(board => validDeal(board) && board.mode === state.mode) ? restored.history : []
+let startMoves = Number.isInteger(restored?.startMoves) && restored.startMoves >= 0 && restored.startMoves <= 0xffffffff
+  ? restored.startMoves : 0
 let selection = null
 let hint = null
 let dragging = false
@@ -22,11 +27,19 @@ const shell = gameShell({
     'Use the arrow keys to navigate the tableau and Enter or Space to select. Press H for a hint or Ctrl or Command + Z to undo.',
   ],
   controls: [undoButton, hintButton],
+  menuControls: [button('Copy position link', () => links.copy())],
   newGame: () => shell.choose('New Spider deal', 'Suits', [
     { value: '1', label: 'One suit · Spades' },
     { value: '2', label: 'Two suits · Spades and hearts' },
     { value: '4', label: 'Four suits' },
-  ], String(state.mode), start, history.length && state.finished.length !== 8 ? 'Starting a new deal replaces the current game.' : ''),
+  ], String(state.mode), start, hasProgress() ? 'Starting a new deal replaces the current game.' : ''),
+})
+
+const links = createPositionLinks({
+  capture: () => ({ board: state, moves: moveCount() }),
+  encode: encodePosition, decode: decodePosition, hasProgress,
+  open: ({ board, moves }) => begin(board, moves, 'Opened the saved Spider position.'),
+  announce: shell.announce, dialog: shell.dialog, showDialog: shell.showDialog,
 })
 
 const scroll = node('div', 'spider-scroll')
@@ -63,8 +76,17 @@ const pileButtons = []
 const marked = new Set()
 const keys = boardKeys(tableau, () => pileButtons.flat(), adjacentCard)
 
+function moveCount() {
+  return Math.min(0xffffffff, startMoves + history.length)
+}
+
+function hasProgress() {
+  return moveCount() > 0 && state.finished.length !== 8
+}
+
 function save() {
-  if (!store.write({ board: state, history, big })) shell.announce('This browser could not save your Spider deal.')
+  links.sync()
+  if (!store.write({ board: state, history, big, startMoves })) shell.announce('This browser could not save your Spider deal.')
 }
 
 function renderZoom() {
@@ -153,7 +175,7 @@ function render(message, preferred) {
   const next = current ?? (previous?.isConnected ? previous : oldPile?.at(-1)) ?? pileButtons[0][0]
   keys.focus(next, focused && next !== document.activeElement)
   modeText.textContent = state.mode === 1 ? 'One suit' : `${state.mode} suits`
-  movesText.textContent = `Moves ${history.length}`
+  movesText.textContent = `Moves ${moveCount()}`
   setsText.textContent = `Runs ${state.finished.length} / 8`
   stockButton.textContent = state.stock.length ? `Deal row · ${state.stock.length / 10} left` : 'Stock empty'
   stockButton.disabled = !canDealRow(state)
@@ -191,11 +213,17 @@ function mark(element, className) {
 }
 
 function start(mode) {
-  state = makeDeal(Number(mode))
+  begin(makeDeal(Number(mode)), 0, 'Build complete runs from king down to ace.')
+}
+
+function begin(board, moves, message) {
+  state = board
+  startMoves = moves
   history = []
   selection = hint = null
+  dragging = false
   scroll.scrollLeft = 0
-  render('Build complete runs from king down to ace.')
+  render(message)
   save()
 }
 
@@ -207,7 +235,7 @@ function commit(next, message, focusId) {
   render(state.finished.length === 8 ? 'You cleared all eight runs.' : cleared ? `Completed ${cleared === 1 ? 'a run' : `${cleared} runs`}.` : message, focusId)
   save()
   if (state.finished.length === 8) {
-    shell.showDialog('You won!', [node('p', '', `You cleared all eight runs in ${history.length} moves.`)], [
+    shell.showDialog('You won!', [node('p', '', `You cleared all eight runs in ${moveCount()} moves.`)], [
       { label: 'View table' }, { label: 'Play again', primary: true, run: () => start(state.mode) },
     ])
   }
@@ -308,4 +336,5 @@ document.addEventListener('keydown', event => {
 })
 renderZoom()
 render(state.finished.length === 8 ? 'You cleared all eight runs.' : 'Build complete runs from king down to ace.')
+links.start()
 save()

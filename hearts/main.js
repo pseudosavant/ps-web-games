@@ -1,6 +1,8 @@
 import { cardName, createCard } from '../shared/card-art.js'
 import { boardKeys, button, gameShell, node, storage } from '../shared/classic-game.js'
+import { createPositionLinks } from '../shared/position-links.js'
 import { advanceTrick, computerCard, legalCards, newRound, passCards, passDirection, penalty, playCard, validMatch } from './engine.js'
+import { decodePosition, encodePosition } from './position.js'
 
 const names = ['You', 'West', 'North', 'East']
 const store = storage('hearts')
@@ -18,6 +20,7 @@ let state = restored ? saved : newRound()
 const pendingPass = restored && state.phase === 'pass' && Array.isArray(saved.pendingPass)
   ? saved.pendingPass.filter(card => state.hands[0].includes(card)).slice(0, 3) : []
 const selected = new Set(pendingPass)
+let holdReview = state.phase === 'review' && saved?.holdReview === true
 let timer
 const artwork = new Map()
 const shell = gameShell({
@@ -27,11 +30,12 @@ const shell = gameShell({
     'Pass three cards left, right, or across as indicated. Every fourth hand you keep your cards. The two of clubs leads the first trick. Follow suit when you can and avoid point cards on the first trick unless you have no alternative.',
     'The highest card in the suit led wins the trick. A heart cannot lead until hearts have been discarded or your hand contains only hearts. Taking every point shoots the moon and adds 26 points to each opponent instead.',
     'The match ends after a hand when someone reaches 100 points. The lowest total wins.',
+    'Use Copy position link in More to bookmark or share a match. The position link includes all four hands.',
   ],
   newGame: () => shell.showDialog('Start a new match?', [node('p', '', 'A new match starts everyone at zero.')], [
     { label: 'Cancel' }, { label: 'Start match', primary: true, run: start },
   ]),
-  menuControls: [button('Trick review', chooseReviewMode)],
+  menuControls: [button('Trick review', chooseReviewMode), button('Copy position link', () => links.copy())],
 })
 const handNumber = node('strong')
 const trickNumber = node('span')
@@ -74,13 +78,38 @@ let usable = []
 const keys = boardKeys(hand, () => usable)
 const actionLabels = { pass: 'Pass cards', review: 'Continue', round: 'Next hand', over: 'Play again' }
 
+const links = createPositionLinks({
+  capture,
+  encode: encodePosition,
+  decode: decodePosition,
+  hasProgress: () => state.phase !== 'over' && (state.round > 0 || state.phase !== 'pass' || selected.size > 0),
+  open: openPosition,
+  announce: shell.announce,
+  dialog: shell.dialog,
+  showDialog: shell.showDialog,
+})
+
 function face(card) {
   if (!artwork.has(card)) artwork.set(card, createCard(card))
   return artwork.get(card).cloneNode(true)
 }
 
+function capture() {
+  return { ...state, pendingPass: [...selected] }
+}
+
 function save() {
-  if (!store.write({ ...state, pendingPass: [...selected] })) shell.announce('This browser could not save your Hearts match.')
+  if (!store.write({ ...capture(), holdReview })) shell.announce('This browser could not save your Hearts match.')
+  links.sync()
+}
+
+function openPosition({ pendingPass, ...match }) {
+  selected.clear()
+  for (const card of pendingPass) selected.add(card)
+  state = match
+  holdReview = state.phase === 'review'
+  render()
+  save()
 }
 
 function start() {
@@ -120,6 +149,7 @@ function chooseReviewMode() {
 function update(next) {
   if (!next) return
   state = next
+  holdReview = false
   render()
   save()
 }
@@ -133,7 +163,7 @@ function step() {
 function schedule() {
   clearTimeout(timer)
   if (document.hidden || shell.dialog.open) return
-  if (state.phase === 'review' && reviewMode.delay !== null) timer = setTimeout(step, reviewMode.delay)
+  if (state.phase === 'review' && !holdReview && reviewMode.delay !== null) timer = setTimeout(step, reviewMode.delay)
   else if (state.phase === 'play' && state.turn !== 0) timer = setTimeout(step, 315)
 }
 
@@ -258,7 +288,7 @@ function renderHand(focused) {
   const nextFocus = usable.includes(previous) ? previous : usable[0]
   if (nextFocus !== previous || (returnFocus && focused !== nextFocus)) keys.focus(nextFocus, returnFocus)
   if (returnFocus && !nextFocus) {
-    const reviewingManually = state.phase === 'review' && reviewMode.delay === null
+    const reviewingManually = state.phase === 'review' && (holdReview || reviewMode.delay === null)
     const fallback = reviewingManually || (!cards.length && !action.hidden) ? action : hand
     fallback.focus({ preventScroll: true })
   }
@@ -289,4 +319,5 @@ shell.dialog.addEventListener('close', schedule)
 document.addEventListener('visibilitychange', schedule)
 narrowTable.addEventListener('change', positionReview)
 render()
+links.start()
 save()

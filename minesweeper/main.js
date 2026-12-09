@@ -1,5 +1,7 @@
 import { boardKeys, button, gameShell, node, storage } from '../shared/classic-game.js'
+import { createPositionLinks } from '../shared/position-links.js'
 import { difficulties, newField, reveal, toggleFlag, validField } from './engine.js'
+import { decodePosition, encodePosition } from './position.js'
 
 const store = storage('minesweeper')
 const saved = store.read()
@@ -44,6 +46,17 @@ const shell = gameShell({
     value, label: `${level.label} · ${level.width} × ${level.height} · ${level.mines} mines`,
   })), state.mode, start),
   controls: [flagModeButton],
+  menuControls: [button('Copy position link', () => links.copy())],
+})
+const links = createPositionLinks({
+  capture: () => ({ board: state, seconds: Math.min(0xffffffff, Math.floor(elapsedNow() / 1000)) }),
+  encode: encodePosition,
+  decode: decodePosition,
+  hasProgress: () => state.status !== 'ready' || state.cells.includes(2),
+  open: openPosition,
+  announce: shell.announce,
+  dialog: shell.dialog,
+  showDialog: shell.showDialog,
 })
 const viewport = node('div', 'field-viewport')
 const grid = node('div', 'mine-grid')
@@ -126,6 +139,7 @@ function pauseClock() {
 
 function save() {
   if (!store.write({ board: state, elapsed: elapsedNow(), best, largerSquares })) shell.announce('This browser could not save your minefield.')
+  links.sync()
 }
 
 function renderSquareSize() {
@@ -135,6 +149,18 @@ function renderSquareSize() {
 
 function clueLabel(count) {
   return `${count} adjacent ${count === 1 ? 'mine' : 'mines'}`
+}
+
+function openPosition({ board, seconds }) {
+  pauseClock()
+  state = board
+  elapsed = seconds * 1000
+  flagMode = false
+  flagModeButton.setAttribute('aria-pressed', 'false')
+  viewport.scrollTo(0, 0)
+  resumeClock()
+  render('Opened the saved minefield.')
+  save()
 }
 
 function start(mode) {
@@ -241,5 +267,6 @@ window.addEventListener('pagehide', () => {
   save()
 })
 window.addEventListener('pageshow', resumeClock)
-resumeClock()
 render(state.status === 'ready' ? 'Choose any square. Your first reveal is safe.' : state.status === 'won' ? 'Minefield cleared.' : state.status === 'lost' ? 'You uncovered a mine.' : 'Minefield resumed.')
+links.start()
+resumeClock()

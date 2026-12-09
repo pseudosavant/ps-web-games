@@ -10,6 +10,12 @@ Free games you can play in your browser or install for offline play.
 - [Mahjong Solitaire](https://pseudosavant.github.io/ps-web-games/mahjong/) has two layered layouts, original tile art, and solvable starting boards.
 - [Roll the World](https://pseudosavant.github.io/ps-web-games/roll-the-world/) is a desktop 3D game set in Bryant Park. Its map and renderer ship with the game. [Game details](./roll-the-world/README.md)
 
+## Position links
+
+Use **More → Copy position link** in Klondike, FreeCell, Minesweeper, Spider, Hearts, or Mahjong Solitaire to bookmark a position or share it across devices. The link holds a snapshot. Undo starts with moves made after opening a shared position. In FreeCell and Klondike, **Share deal** links to the starting layout.
+
+Position links include game state that is hidden during play, such as Hearts hands, face-down cards, and planted mines. Minesweeper places its mines on the first reveal, so a link made before that preserves an unplanted board.
+
 ## Run locally
 
 Run the local static server from the repository root. It serves the same paths as GitHub Pages.
@@ -21,6 +27,10 @@ npm start
 Open `http://127.0.0.1:4173/ps-web-games/`. Each game has its own install option and service worker. Use the browser's install command or choose **Add to Home Screen** in Safari on iPhone.
 
 GitHub Pages publishes static files from the root of `main`. Keep asset URLs relative to their game. Each service worker owns its own cache and scope. Update its cache version when changing the files it precaches.
+
+## To do
+
+- Research private online Hearts with a browser hosting the game over WebRTC. Compare manual invites with managed signaling and TURN. Prototype two players and two bots, and test hidden hands and reconnecting across Wi-Fi and cellular networks.
 
 ## Tests
 

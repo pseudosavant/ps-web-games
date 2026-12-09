@@ -1,8 +1,10 @@
 import { SUITS, cardName } from '../shared/card-art.js'
 import { isDealNumber, randomDealNumber } from '../shared/deck.js'
+import { createPositionLinks } from '../shared/position-links.js'
 import { setupPwa } from '../shared/pwa.js'
 import { canFinish, destinations, drawCards, finishDeal, getHint, isValidBoard, isWon, moveCards, newDeal, sourceCards } from './engine.js'
 import { createBoardView } from './board-view.js'
+import { decodePosition, encodePosition } from './position.js'
 
 const storageKey = 'ps-web-games-solitaire-v1'
 const get = id => document.getElementById(id)
@@ -28,6 +30,11 @@ const pwa = setupPwa({
   onInstallAvailable(mode) { installButton.hidden = mode === 'installed' },
   onUpdateAvailable() { get('update').hidden = false },
 })
+const positionLinks = createPositionLinks({
+  capture: () => game, encode: encodePosition, decode: decodePosition, readStart: readDealLink,
+  clearParams: ['deal', 'draw'], hasProgress: () => game.moves > 0 && !isWon(game.board),
+  open: openPosition, announce, dialog, showDialog: openDialog,
+})
 
 function startGame(number, draw) {
   return { number, board: newDeal(number, draw), history: [], moves: 0 }
@@ -48,6 +55,7 @@ function readGame() {
 }
 
 function persist() {
+  positionLinks.sync()
   try {
     localStorage.setItem(storageKey, JSON.stringify(game))
   } catch {
@@ -170,13 +178,37 @@ function showHint() {
   else announce('Try undoing a move or bringing a card back from a foundation.')
 }
 
-function replaceGame(number, draw) {
+function setGame(next, message) {
   stopCelebration()
   view.clearDrag()
   clearSelection()
-  game = startGame(number, draw)
-  render('Choose a face-up card, or draw from the stock.')
+  game = next
+  render(message)
   persist()
+}
+
+function replaceGame(number, draw) {
+  setGame(startGame(number, draw), 'Choose a face-up card, or draw from the stock.')
+}
+
+function readDealLink(url) {
+  const query = url.searchParams.get('deal')
+  const draw = url.searchParams.get('draw') ?? '1'
+  if (!/^\d{1,7}$/.test(query ?? '') || !isDealNumber(Number(query)) || !['1', '3'].includes(draw)) return null
+  return startGame(Number(query), Number(draw))
+}
+
+function openPosition({ number, board, moves }) {
+  setGame({ number, board, moves, history: [] }, `Opened the saved position for deal ${number.toLocaleString()}.`)
+}
+
+function shareDeal() {
+  const url = new URL('./', location.href)
+  url.searchParams.set('deal', String(game.number))
+  url.searchParams.set('draw', String(game.board.draw))
+  return positionLinks.copyLink(url, {
+    title: 'Share this deal', label: 'Deal link', confirmation: `Link copied for deal ${game.number.toLocaleString()}.`,
+  })
 }
 
 function paragraph(text) {
@@ -188,7 +220,7 @@ function paragraph(text) {
 function openDialog(title, content, actions = [{ label: 'Done' }]) {
   if (dialog.open) dialog.close()
   get('dialog-title').textContent = title
-  get('dialog-body').replaceChildren(content)
+  get('dialog-body').replaceChildren(...(Array.isArray(content) ? content : [content]))
   get('dialog-actions').replaceChildren(...actions.map(({ label, run, primary }) => {
     const button = document.createElement('button')
     button.type = 'button'
@@ -243,6 +275,7 @@ function help() {
     paragraph('Build the four foundations by suit, from ace to king. On the table, build downward in alternating colors. Move a face-up card or a run, and start an empty column with a king.'),
     paragraph('Tap the stock to draw. You can play the top waste card or recycle the waste when the stock runs out. Both draw modes allow unlimited passes.'),
     paragraph('Tap two piles or drag to move. Double-click a card to send it to a foundation. Use the arrow keys to step through cards and Enter or Space to select. H gives a hint. Ctrl or Command + Z undoes a move.'),
+    paragraph('Use Copy position link in More to bookmark this board and move count. Undo starts with moves made after opening the link. Share deal shares the starting layout and draw mode.'),
   )
   openDialog('How to play', content)
 }
@@ -302,6 +335,8 @@ get('help').addEventListener('click', () => {
   stopCelebration()
   help()
 })
+get('share-position').addEventListener('click', positionLinks.copy)
+get('share-deal').addEventListener('click', shareDeal)
 installButton.addEventListener('click', async () => {
   stopCelebration()
   if (await pwa.install() === 'manual') {
@@ -348,7 +383,9 @@ window.addEventListener('storage', event => {
   clearSelection()
   game = saved
   render('Resumed the deal saved in another tab.')
+  positionLinks.sync()
 })
 
 render(isWon(game.board) ? 'Deal won.' : 'Build the foundations from ace to king.')
+positionLinks.start()
 persist()

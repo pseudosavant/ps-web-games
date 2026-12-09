@@ -1,5 +1,7 @@
 import { boardKeys, button, gameShell, node, storage } from '../shared/classic-game.js'
+import { createPositionLinks } from '../shared/position-links.js'
 import { group, isFree, layouts, newBoard, openPairs, redeal, removePair, validBoard } from './engine.js'
+import { decodePosition, encodePosition } from './position.js'
 import { createTileArtwork, tileName } from './tile-art.js'
 
 const store = storage('mahjong')
@@ -22,6 +24,7 @@ const hintButton = button('Hint', showHint)
 const shell = gameShell({
   name: 'Mahjong Solitaire', worker: new URL('./sw.js', import.meta.url),
   controls: [undoButton, hintButton],
+  menuControls: [button('Copy position link', () => links.copy())],
   rules: [
     'Clear the stack by matching two free tiles. A free tile has nothing on top and at least one open side, left or right.',
     'Flowers match any other flower. Seasons match any other season. Each starting layout has a solution.',
@@ -29,7 +32,13 @@ const shell = gameShell({
   ],
   newGame: () => shell.choose('New Mahjong board', 'Layout', Object.entries(layouts).map(([value, detail]) => ({
     value, label: detail.label,
-  })), layout, start, history.length && codes.some(code => code >= 0) ? 'Starting a new board replaces the current game.' : ''),
+  })), layout, start, hasProgress() ? 'Starting a new board replaces the current game.' : ''),
+})
+const links = createPositionLinks({
+  capture: () => ({ layout, codes }),
+  encode: encodePosition, decode: decodePosition, hasProgress,
+  open: position => begin(position.layout, position.codes, 'Opened the saved Mahjong position.'),
+  announce: shell.announce, dialog: shell.dialog, showDialog: shell.showDialog,
 })
 const viewport = node('div', 'tile-viewport')
 const tiles = node('div', 'tile-stack')
@@ -60,7 +69,12 @@ compactViewport.addEventListener('change', positionStatus)
 positionStatus()
 
 function save() {
+  links.sync()
   if (!store.write({ layout, codes, history, zoomed })) shell.announce('This browser could not save your Mahjong board.')
+}
+
+function hasProgress() {
+  return codes.some(code => code >= 0) && (history.length > 0 || codes.includes(-1))
 }
 
 function highlight() {
@@ -183,14 +197,17 @@ function render(message, focusTiles = false) {
 }
 
 function start(next) {
-  const board = newBoard(next)
+  begin(next, newBoard(next).codes)
+}
+
+function begin(next, nextCodes, message) {
   layout = next
-  codes = board.codes
+  codes = nextCodes
   history = []
   selected = null
   hint = []
   viewport.scrollLeft = 0
-  render()
+  render(message)
   save()
 }
 
@@ -296,4 +313,5 @@ document.addEventListener('keydown', event => {
 })
 renderZoom()
 render()
+links.start()
 save()

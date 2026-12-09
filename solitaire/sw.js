@@ -1,12 +1,13 @@
 const prefix = 'ps-web-games-solitaire-shell-'
 // Change this revision when the game shell or shared assets change.
-const cacheName = prefix + 'v1'
+const cacheName = prefix + 'v2'
 const scope = new URL(self.registration.scope)
 const index = new URL('index.html', scope).href
 const shell = new Set([
-  'index.html', 'styles.css', 'main.js', 'board-view.js', 'engine.js', 'manifest.webmanifest',
+  'index.html', 'styles.css', 'main.js', 'board-view.js', 'engine.js', 'position.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/back.svg',
   '../shared/card-art.js', '../shared/court-art.js', '../shared/deck.js', '../shared/pwa.js', '../shared/win-effects.js',
+  '../shared/position-codec.js', '../shared/position-links.js',
 ].map(path => new URL(path, scope).href))
 const icons = new Set(['icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png']
   .map(path => new URL(path, scope).href))
