@@ -1,4 +1,4 @@
 importScripts('../shared/classic-worker.js')
 
 // Bump this revision when this app or any asset it caches changes.
-startClassicWorker('minesweeper', 'v1', [])
+startClassicWorker('minesweeper', 'v2', [])

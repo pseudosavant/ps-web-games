@@ -36,8 +36,30 @@ function word(text, y, size, color) {
   return svg('text', { x: 22, y, fill: color, 'text-anchor': 'middle', 'font-size': size, 'font-weight': 750, 'font-family': 'Yu Mincho, Songti SC, SimSun, Noto Serif CJK SC, serif' }, text)
 }
 
-export function tileArt(id) {
-  const art = svg('svg', { viewBox: '0 0 44 52', 'aria-hidden': 'true', focusable: 'false' })
+export function createTileArtwork() {
+  const library = svg('svg', { width: 0, height: 0, 'aria-hidden': 'true', focusable: 'false' })
+  library.classList.add('tile-artwork')
+  const definitions = svg('defs', {})
+  const ready = new Set()
+  library.append(definitions)
+
+  return {
+    library,
+    face(id) {
+      const symbol = `mahjong-face-${id}`
+      if (!ready.has(id)) {
+        definitions.append(tileArt(id, symbol))
+        ready.add(id)
+      }
+      const face = svg('svg', { viewBox: '0 0 44 52', 'aria-hidden': 'true', focusable: 'false' })
+      face.append(svg('use', { href: `#${symbol}` }))
+      return face
+    },
+  }
+}
+
+function tileArt(id, symbol) {
+  const art = svg('symbol', { id: symbol, viewBox: '0 0 44 52' })
   if (id < 18) {
     const marks = positions[id % 9]
     for (const [index, [x, y]] of marks.entries()) {
@@ -57,7 +79,7 @@ export function tileArt(id) {
   } else if (id < 27) {
     art.append(word(numerals[id - 18], 24, 22, '#283e49'), word('萬', 44, 20, '#962f3b'))
   } else if (id < 34) {
-    const fallback = ['E', 'S', 'W', 'N', 'R', 'G', 'W'][id - 27]
+    const fallback = ['E', 'S', 'W', 'N', 'RD', 'GD', 'WD'][id - 27]
     art.append(word(honors[id - 27][0], 34, 27, id === 31 ? '#a8303b' : id === 32 ? '#267567' : '#244b68'),
       svg('text', { x: 22, y: 44, 'text-anchor': 'middle', 'font-size': 8, 'font-family': 'system-ui', fill: '#304857' }, fallback))
   } else {

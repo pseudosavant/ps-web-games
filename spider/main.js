@@ -1,6 +1,6 @@
 import { cardName, createCard } from '../shared/card-art.js'
 import { boardKeys, button, gameShell, node, storage } from '../shared/classic-game.js'
-import { dealRow, faceId, getHint, makeDeal, move, places, runAt, validDeal } from './engine.js'
+import { dealRow, faceId, getHint, makeDeal, move, packedStart, places, runAt, validDeal } from './engine.js'
 
 const store = storage('spider')
 const saved = store.read()
@@ -18,7 +18,8 @@ const shell = gameShell({
   rules: [
     'Build down by rank in the ten columns. You can stack cards of any suit, but only a descending run of one suit can move as a group.',
     'Complete a King through Ace run in one suit to clear it. Clear eight runs to win. Any movable card or run can fill an empty column.',
-    'Deal one card to every column from the stock. Fill empty columns before dealing. Select a card and then its destination, or drag with a mouse. Press H for a hint or Ctrl or Command + Z to undo.',
+    'Fill empty columns before dealing a card to every column. Tap a card and then its destination, or drag with a mouse.',
+    'Use the arrow keys to navigate the tableau and Enter or Space to select. Press H for a hint or Ctrl or Command + Z to undo.',
   ],
   controls: [undoButton, hintButton],
   newGame: () => shell.choose('New Spider deal', 'Suits', [
@@ -32,6 +33,13 @@ const scroll = node('div', 'spider-scroll')
 const tableau = node('div', 'spider-tableau')
 tableau.setAttribute('role', 'group')
 tableau.setAttribute('aria-label', 'Spider tableau')
+const piles = state.columns.map((_, index) => {
+  const pile = node('div', 'spider-column')
+  pile.dataset.pile = index
+  pile.setAttribute('role', 'group')
+  return pile
+})
+tableau.append(...piles)
 scroll.append(tableau)
 const modeText = node('strong')
 const movesText = node('span')
@@ -46,7 +54,11 @@ const zoomButton = button('Larger cards', () => {
 const stockControls = node('div', 'stock-controls')
 stockControls.append(stockButton, zoomButton)
 shell.board.append(stockControls, scroll)
-const keys = boardKeys(tableau, () => [...tableau.querySelectorAll('button[data-column]')])
+const painted = []
+let paintedMode
+const pileButtons = []
+const marked = new Set()
+const keys = boardKeys(tableau, () => pileButtons.flat(), adjacentCard)
 
 function save() {
   if (!store.write({ board: state, history, big })) shell.announce('This browser could not save your Spider deal.')
@@ -57,49 +69,86 @@ function renderZoom() {
   zoomButton.setAttribute('aria-pressed', String(big))
 }
 
+function samePile(old, next) {
+  return old === next || (old?.hidden === next.hidden && old.cards.length === next.cards.length &&
+    old.cards.every((card, depth) => card === next.cards[depth]))
+}
+
+function drawPile(pile, index) {
+  const { cards, hidden } = pile
+  const column = piles[index]
+  const controls = []
+  pileButtons[index] = controls
+  if (cards.length === 0) {
+    const empty = button('', null, 'spider-card empty')
+    empty.dataset.column = index
+    empty.tabIndex = -1
+    empty.setAttribute('aria-label', `Column ${index + 1}, empty`)
+    controls.push(empty)
+    column.setAttribute('aria-label', `Column ${index + 1}`)
+    column.style.setProperty('--covered', 0)
+    column.style.setProperty('--exposed', 0)
+    column.replaceChildren(empty)
+    return
+  }
+  column.setAttribute('aria-label', `Column ${index + 1}, ${hidden} covered cards`)
+  column.style.setProperty('--covered', hidden)
+  column.style.setProperty('--exposed', cards.length - hidden - 1)
+  const packed = packedStart(pile, state.mode)
+  const elements = cards.map((card, depth) => {
+    let item
+    if (depth < hidden) {
+      item = node('div', 'spider-card back')
+      item.setAttribute('aria-hidden', 'true')
+    } else {
+      item = button('', null, 'spider-card face')
+      if (depth !== cards.length - 1) item.classList.add('overlapped')
+      item.tabIndex = -1
+      item.draggable = depth >= packed
+      Object.assign(item.dataset, { column: index, depth, id: card })
+      const id = faceId(card, state.mode)
+      if (!artwork.has(id)) {
+        const face = createCard(id)
+        face.querySelector('.card-art-large').remove()
+        artwork.set(id, face)
+      }
+      item.append(artwork.get(id).cloneNode(true))
+      const run = depth >= packed && depth !== cards.length - 1 ? `, ${cards.length - depth}-card run` : ''
+      item.setAttribute('aria-label', `${cardName(id)}, column ${index + 1}${run}`)
+      controls.push(item)
+    }
+    item.style.setProperty('--down', Math.min(depth, hidden))
+    item.style.setProperty('--up', Math.max(0, depth - hidden))
+    return item
+  })
+  column.replaceChildren(...elements)
+}
+
+function adjacentCard(key, current) {
+  const column = Number(current.dataset.column)
+  const cards = pileButtons[column]
+  if (key === 'ArrowUp') return cards[cards.indexOf(current) - 1] ?? current
+  if (key === 'ArrowDown') return cards[cards.indexOf(current) + 1] ?? current
+  const adjacent = pileButtons[column + (key === 'ArrowLeft' ? -1 : 1)]
+  if (!adjacent) return current
+  const row = current.offsetTop
+  return adjacent.reduce((best, card) =>
+    Math.abs(card.offsetTop - row) < Math.abs(best.offsetTop - row) ? card : best)
+}
+
 function render(message, preferred) {
   const focused = tableau.contains(document.activeElement)
-  const previous = keys.current()?.dataset
-  const target = preferred ?? (previous?.id === undefined ? null : Number(previous.id))
-  tableau.replaceChildren(...state.columns.map(({ cards, hidden }, index) => {
-    const column = node('div', 'spider-column')
-    column.dataset.pile = index
-    column.setAttribute('role', 'group')
-    column.setAttribute('aria-label', `Column ${index + 1}, ${hidden} covered cards`)
-    column.style.setProperty('--covered', hidden)
-    column.style.setProperty('--exposed', Math.max(0, cards.length - hidden - 1))
-    if (!cards.length) {
-      const empty = button('', null, 'spider-card empty')
-      empty.dataset.column = index
-      empty.tabIndex = -1
-      empty.setAttribute('aria-label', `Column ${index + 1}, empty`)
-      column.append(empty)
-      return column
-    }
-    cards.forEach((card, depth) => {
-      let item
-      if (depth < hidden) {
-        item = node('div', 'spider-card back')
-        item.setAttribute('aria-hidden', 'true')
-      } else {
-        item = button('', null, 'spider-card face')
-        if (depth !== cards.length - 1) item.classList.add('overlapped')
-        item.tabIndex = -1
-        item.draggable = runAt(state, index, depth).length > 0
-        Object.assign(item.dataset, { column: index, depth, id: card })
-        const id = faceId(card, state.mode)
-        if (!artwork.has(id)) artwork.set(id, createCard(id))
-        item.append(artwork.get(id).cloneNode(true))
-        item.setAttribute('aria-label', `${cardName(id)}, column ${index + 1}`)
-      }
-      item.style.setProperty('--down', Math.min(depth, hidden))
-      item.style.setProperty('--up', Math.max(0, depth - hidden))
-      column.append(item)
-    })
-    return column
-  }))
-  const oldPile = previous && tableau.children[Number(previous.column)]?.lastElementChild
-  keys.focus((target === null ? null : tableau.querySelector(`[data-id="${target}"]`)) ?? oldPile ?? tableau.querySelector('button'), focused)
+  const previous = keys.current()
+  const target = preferred ?? previous?.dataset.id
+  state.columns.forEach((pile, index) => {
+    if (paintedMode !== state.mode || !samePile(painted[index], pile)) drawPile(pile, index)
+    painted[index] = pile
+  })
+  paintedMode = state.mode
+  const current = target === undefined ? null : tableau.querySelector(`[data-id="${target}"]`)
+  const oldPile = previous && pileButtons[Number(previous.dataset.column)]
+  const next = current ?? (previous?.isConnected ? previous : oldPile?.at(-1)) ?? pileButtons[0][0]
+  keys.focus(next, focused && next !== document.activeElement)
   modeText.textContent = state.mode === 1 ? 'One suit' : `${state.mode} suits`
   movesText.textContent = `Moves ${history.length}`
   setsText.textContent = `Runs ${state.finished.length} / 8`
@@ -112,18 +161,27 @@ function render(message, preferred) {
 }
 
 function marks() {
-  const targets = selection ? places(state, selection.from, selection.depth) : []
-  for (const [index, column] of [...tableau.children].entries()) {
-    column.classList.toggle('target', targets.includes(index))
-    column.classList.toggle('hint-to', hint?.to === index)
-    for (const control of column.querySelectorAll('[data-depth]')) {
-      const depth = Number(control.dataset.depth)
-      control.classList.toggle('selected', selection?.from === index && depth >= selection.depth)
-      control.classList.toggle('hint-from', hint?.from === index && depth === hint.depth)
-      if (selection?.from === index && depth === selection.depth) control.setAttribute('aria-pressed', 'true')
-      else control.removeAttribute('aria-pressed')
-    }
+  for (const element of marked) {
+    element.classList.remove('target', 'selected', 'hint-from', 'hint-to')
+    element.removeAttribute('aria-pressed')
   }
+  marked.clear()
+  if (selection) {
+    const { from, depth } = selection
+    const controls = pileButtons[from].slice(depth - state.columns[from].hidden)
+    for (const control of controls) mark(control, 'selected')
+    controls[0]?.setAttribute('aria-pressed', 'true')
+    for (const destination of places(state, from, depth)) mark(piles[destination], 'target')
+  }
+  if (hint) {
+    mark(pileButtons[hint.from][hint.depth - state.columns[hint.from].hidden], 'hint-from')
+    mark(piles[hint.to], 'hint-to')
+  }
+}
+
+function mark(element, className) {
+  element.classList.add(className)
+  marked.add(element)
 }
 
 function start(mode) {
@@ -165,9 +223,16 @@ function undo() {
 
 function showHint() {
   selection = null
-  hint = getHint(state)
+  hint = getHint(state, history.at(-1))
   marks()
-  if (hint) shell.announce(`Try moving the marked run to column ${hint.to + 1}.`)
+  if (hint) {
+    const { from, depth, to } = hint
+    const { cards, hidden } = state.columns[from]
+    const card = cardName(faceId(cards[depth], state.mode))
+    const piece = depth === cards.length - 1 ? card : `${cards.length - depth}-card run starting with the ${card}`
+    pileButtons[from][depth - hidden].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    shell.announce(`Try moving the ${piece} from column ${from + 1} to column ${to + 1}.`)
+  }
   else if (state.stock.length && state.columns.every(({ cards }) => cards.length)) shell.announce('Try dealing another row.')
   else shell.announce('No forward move found. Try undoing a move.')
 }
@@ -229,7 +294,10 @@ document.addEventListener('keydown', event => {
   } else if (key === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
     event.preventDefault()
     undo()
-  } else if (key === 'h' && !event.ctrlKey && !event.metaKey && !event.altKey && state.finished.length < 8) showHint()
+  } else if (key === 'h' && !event.ctrlKey && !event.metaKey && !event.altKey && state.finished.length < 8) {
+    event.preventDefault()
+    showHint()
+  }
 })
 renderZoom()
 render(state.finished.length === 8 ? 'You cleared all eight runs.' : 'Build complete runs from king down to ace.')

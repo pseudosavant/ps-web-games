@@ -32,16 +32,24 @@ export function makeDeal(mode, random = Math.random) {
   return { columns, stock: deck.slice(next), finished: [], mode }
 }
 
+function joins(card, above, mode) {
+  return rank(card) + 1 === rank(above) && suit(card, mode) === suit(above, mode)
+}
+
 function isRun(cards, mode) {
-  return cards.length > 0 && cards.every((card, index) => index === 0 ||
-    (rank(card) + 1 === rank(cards[index - 1]) && suit(card, mode) === suit(cards[index - 1], mode)))
+  return cards.length > 0 && cards.every((card, index) => index === 0 || joins(card, cards[index - 1], mode))
+}
+
+export function packedStart({ cards, hidden }, mode) {
+  let start = Math.max(0, cards.length - 1)
+  while (start > hidden && joins(cards[start], cards[start - 1], mode)) start -= 1
+  return start
 }
 
 export function runAt(board, column, depth) {
   const pile = board.columns[column]
   if (!pile || !Number.isInteger(depth) || depth < pile.hidden || depth >= pile.cards.length) return []
-  const cards = pile.cards.slice(depth)
-  return isRun(cards, board.mode) ? cards : []
+  return depth >= packedStart(pile, board.mode) ? pile.cards.slice(depth) : []
 }
 
 export function places(board, column, depth) {
@@ -79,26 +87,38 @@ export function dealRow(board) {
   return collect({ ...board, columns, stock: board.stock.slice(cols) })
 }
 
-export function getHint(board) {
+export function getHint(board, previous) {
+  const starts = board.columns.map(pile => packedStart(pile, board.mode))
+  // A move can reverse the last action only when it did not draw or clear cards.
+  const comparable = previous && previous.stock.length === board.stock.length && previous.finished.length === board.finished.length
+  const returnFrom = comparable ? board.columns.findIndex(({ cards }, index) => cards.length > previous.columns[index].cards.length) : -1
+  const returnTo = comparable ? board.columns.findIndex(({ cards }, index) => cards.length < previous.columns[index].cards.length) : -1
+  const returnDepth = returnFrom === -1 ? -1 : previous.columns[returnFrom].cards.length
+  const canDeal = board.stock.length && board.columns.every(({ cards }) => cards.length)
   let best = null
-  let score = -1
+  let score = -Infinity
   board.columns.forEach(({ cards, hidden }, from) => {
-    for (let depth = hidden; depth < cards.length; depth += 1) {
-      for (const to of places(board, from, depth)) {
-        const top = board.columns[to].cards.at(-1)
+    for (let depth = starts[from]; depth < cards.length; depth += 1) {
+      const card = cards[depth]
+      for (const [to, destination] of board.columns.entries()) {
+        if (to === from) continue
+        const top = destination.cards.at(-1)
+        if (top !== undefined && rank(card) + 1 !== rank(top)) continue
         if (top === undefined && depth === 0) continue
-        const sameSuit = top !== undefined && suit(top, board.mode) === suit(cards[depth], board.mode)
-        const breaksSuit = depth > hidden && suit(cards[depth - 1], board.mode) === suit(cards[depth], board.mode) &&
-          rank(cards[depth - 1]) === rank(cards[depth]) + 1
+        if (from === returnFrom && to === returnTo && depth === returnDepth) continue
+        const sameSuit = top !== undefined && joins(card, top, board.mode)
+        const finishes = sameSuit && destination.cards.length - starts[to] + cards.length - depth === ranks
+        const breaksSuit = depth > hidden && joins(card, cards[depth - 1], board.mode)
         const candidate = Number(sameSuit) * 4 + Number(depth === hidden && hidden > 0) * 5 + Number(depth === 0) * 3 - Number(breaksSuit) * 3
-        if (candidate > score) {
-          score = candidate
+        const priority = candidate + Number(finishes) * 16
+        if (priority > score) {
+          score = priority
           best = { from, depth, to }
         }
       }
     }
   })
-  return best
+  return score < 0 && canDeal ? null : best
 }
 
 export function validDeal(board) {

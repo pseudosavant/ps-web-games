@@ -58,17 +58,30 @@ export function toggleFlag(board, index) {
 export function reveal(board, index, random = Math.random) {
   if (!playable(board, index) || board.cells[index] === 2) return board
   const { width, height, mines } = difficulties[board.mode]
-  const field = board.field ?? plant(board.mode, index, random)
+  let first = [index]
+  if (board.cells[index] === 1) {
+    const value = board.field[index]
+    const adjacent = neighbors(index, width, height)
+    if (value === 0 || adjacent.filter(cell => board.cells[cell] === 2).length !== value) return board
+    first = adjacent.filter(cell => board.cells[cell] === 0)
+    if (!first.length) return board
+  }
+
   const cells = board.cells.slice()
-  const adjacent = neighbors(index, width, height)
-  const queue = cells[index] === 1 ? adjacent.filter(cell => cells[cell] === 0) : [index]
-  if (cells[index] === 1 && (field[index] === 0 || adjacent.filter(cell => cells[cell] === 2).length !== field[index])) return board
-  for (let step = 0; step < queue.length; step += 1) {
-    const cell = queue[step]
-    if (cells[cell] !== 0) continue
-    if (field[cell] === -1) return { ...board, field, cells, status: 'lost', hit: cell }
+  const field = board.field ?? plant(board.mode, index, random)
+  const zeros = []
+  function uncover(cell) {
     cells[cell] = 1
-    if (field[cell] === 0) queue.push(...neighbors(cell, width, height))
+    if (field[cell] === 0) zeros.push(cell)
+  }
+  for (const cell of first) {
+    if (field[cell] === -1) return { ...board, field, cells, status: 'lost', hit: cell }
+    uncover(cell)
+  }
+  for (let step = 0; step < zeros.length; step += 1) {
+    for (const cell of neighbors(zeros[step], width, height)) {
+      if (cells[cell] === 0) uncover(cell)
+    }
   }
   const won = cells.filter(cell => cell === 1).length === cells.length - mines
   if (won) field.forEach((value, cell) => { if (value === -1) cells[cell] = 2 })
@@ -80,9 +93,17 @@ export function validField(board) {
   const { width, height, mines } = difficulties[board.mode]
   const size = width * height
   if (!Array.isArray(board.cells) || board.cells.length !== size || !board.cells.every(value => [0, 1, 2].includes(value))) return false
-  if (board.status === 'ready') return board.field === null && board.cells.every(value => value !== 1)
-  return ['playing', 'lost', 'won'].includes(board.status) && Array.isArray(board.field) &&
-    board.field.length === size && board.field.every(value => Number.isInteger(value) && value >= -1 && value <= 8) &&
-    board.field.filter(value => value === -1).length === mines &&
-    (board.status !== 'lost' || board.field[board.hit] === -1)
+  if (board.status === 'ready') return board.field === null && board.hit === null && board.cells.every(value => value !== 1)
+  const { cells, field, hit, status } = board
+  if (!['playing', 'lost', 'won'].includes(status) || !Array.isArray(field) ||
+      field.length !== size || !field.every(value => Number.isInteger(value) && value >= -1 && value <= 8) ||
+      field.filter(value => value === -1).length !== mines) return false
+  if (status === 'lost' ? !Number.isInteger(hit) || field[hit] !== -1 || cells[hit] !== 0 : hit !== null) return false
+  if (!field.every((value, index) => {
+    if (value === -1) return status === 'won' ? cells[index] === 2 : cells[index] !== 1
+    const adjacent = neighbors(index, width, height)
+    return value === adjacent.filter(cell => field[cell] === -1).length
+  })) return false
+  const revealed = cells.filter(cell => cell === 1).length
+  return status === 'won' ? revealed === size - mines : revealed > 0 && revealed < size - mines
 }

@@ -5,8 +5,11 @@ import { advanceTrick, computerCard, legalCards, newRound, passCards, passDirect
 const names = ['You', 'West', 'North', 'East']
 const store = storage('hearts')
 const saved = store.read()
-let state = validMatch(saved) ? saved : newRound()
-let selected = new Set()
+const restored = validMatch(saved)
+let state = restored ? saved : newRound()
+const pendingPass = restored && state.phase === 'pass' && Array.isArray(saved.pendingPass)
+  ? saved.pendingPass.filter(card => state.hands[0].includes(card)).slice(0, 3) : []
+const selected = new Set(pendingPass)
 let timer
 const artwork = new Map()
 const shell = gameShell({
@@ -27,17 +30,37 @@ const phaseText = node('span')
 shell.meter.append(handNumber, trickNumber, phaseText)
 const scores = node('div', 'hearts-scores')
 scores.setAttribute('aria-label', 'Scores')
+const scoreViews = names.map(name => {
+  const panel = node('div', 'hearts-score')
+  const total = node('span', 'score-total')
+  const handPoints = node('span', 'score-hand')
+  panel.append(node('strong', '', name), total, handPoints)
+  scores.append(panel)
+  return { panel, total, handPoints }
+})
 const trick = node('div', 'hearts-trick')
 trick.setAttribute('role', 'group')
 trick.setAttribute('aria-label', 'Current trick')
+const trickViews = names.map((name, seat) => {
+  const area = node('div', 'trick-seat')
+  const paper = node('div', 'trick-card empty')
+  area.dataset.seat = seat
+  area.append(node('span', '', name), paper)
+  trick.append(area)
+  return { paper, card: null }
+})
 const handLabel = node('p', 'hand-label', 'Your hand')
 const hand = node('div', 'hearts-hand')
 hand.setAttribute('role', 'group')
 hand.setAttribute('aria-label', 'Your hand')
+hand.tabIndex = -1
 shell.board.append(scores, trick, handLabel, hand)
 const action = button('', runAction, 'primary')
 shell.actions.append(action)
-const keys = boardKeys(hand, () => [...hand.querySelectorAll('button:not(:disabled)')])
+const handCards = new Map()
+let usable = []
+const keys = boardKeys(hand, () => usable)
+const actionLabels = { pass: 'Pass cards', review: 'Continue', round: 'Next hand', over: 'Play again' }
 
 function face(card) {
   if (!artwork.has(card)) artwork.set(card, createCard(card))
@@ -45,11 +68,11 @@ function face(card) {
 }
 
 function save() {
-  if (!store.write(state)) shell.announce('This browser could not save your Hearts match.')
+  if (!store.write({ ...state, pendingPass: [...selected] })) shell.announce('This browser could not save your Hearts match.')
 }
 
 function start() {
-  selected = new Set()
+  selected.clear()
   update(newRound())
 }
 
@@ -61,13 +84,14 @@ function update(next) {
 }
 
 function step() {
+  if (document.hidden || shell.dialog.open) return
   if (state.phase === 'review') update(advanceTrick(state))
   else if (state.phase === 'play' && state.turn !== 0) update(playCard(state, computerCard(state)))
 }
 
 function schedule() {
   clearTimeout(timer)
-  if (document.hidden) return
+  if (document.hidden || shell.dialog.open) return
   if (state.phase === 'review') timer = setTimeout(step, 1150)
   else if (state.phase === 'play' && state.turn !== 0) timer = setTimeout(step, 315)
 }
@@ -90,14 +114,20 @@ function select(card) {
       shell.announce('Remove one of your three selections to choose a different card.')
       return
     }
-    for (const control of hand.querySelectorAll('[data-card]')) control.setAttribute('aria-pressed', String(selected.has(Number(control.dataset.card))))
+    handCards.get(card).setAttribute('aria-pressed', String(selected.has(card)))
     action.disabled = selected.size !== 3
-    shell.announce(`Selected ${selected.size} of 3 cards to pass ${passDirection(state.round)}.`)
+    shell.announce(passStatus())
+    save()
   } else if (state.phase === 'play' && state.turn === 0) update(playCard(state, card))
 }
 
+function passStatus() {
+  const direction = passDirection(state.round)
+  return selected.size ? `Selected ${selected.size} of 3 cards to pass ${direction}.` : `Choose three cards to pass ${direction}.`
+}
+
 function status() {
-  if (state.phase === 'pass') return `Choose three cards to pass ${passDirection(state.round)}.`
+  if (state.phase === 'pass') return passStatus()
   if (state.phase === 'play') {
     if (state.turn !== 0) return `${names[state.turn]} to play.`
     if (!state.played.length && !state.trick.length) return 'Lead with the two of clubs.'
@@ -117,60 +147,95 @@ function status() {
   return 'Hand complete. Ready for the next hand.'
 }
 
-function render() {
-  const focused = hand.contains(document.activeElement)
-  const previous = keys.current()?.dataset.card
-  handNumber.textContent = `Hand ${state.round + 1}`
-  trickNumber.textContent = `Trick ${Math.min(13, Math.floor(state.played.length / 4) + 1)} / 13`
-  phaseText.textContent = state.broken ? 'Hearts broken' : 'Hearts unbroken'
-  scores.replaceChildren(...names.map((name, seat) => {
-    const score = node('div', 'hearts-score')
-    score.classList.toggle('taking-turn', state.phase === 'play' && state.turn === seat)
-    score.append(node('strong', '', name), node('span', 'score-total', String(state.scores[seat])))
-    const roundPoints = ['round', 'over'].includes(state.phase) ? state.handScores[seat] : state.points[seat]
-    score.append(node('span', 'score-hand', `Hand +${roundPoints}`))
-    return score
-  }))
-  trick.replaceChildren(...names.map((name, seat) => {
-    const area = node('div', 'trick-seat')
-    area.dataset.seat = seat
-    const played = state.trick.find(item => item.seat === seat)
-    area.append(node('span', '', name))
-    const paper = node('div', 'trick-card')
-    if (played) {
-      paper.append(face(played.card))
-      paper.setAttribute('role', 'img')
-      paper.setAttribute('aria-label', cardName(played.card))
-    } else paper.classList.add('empty')
-    if (state.phase === 'review' && state.winner === seat) paper.classList.add('takes-trick')
-    area.append(paper)
-    return area
-  }))
+function text(element, message) {
+  if (element.textContent !== message) element.textContent = message
+}
+
+function renderTable() {
+  const endOfHand = state.phase === 'round' || state.phase === 'over'
+  text(handNumber, `Hand ${state.round + 1}`)
+  text(trickNumber, `Trick ${Math.min(13, Math.floor(state.played.length / 4) + 1)} / 13`)
+  text(phaseText, state.broken ? 'Hearts broken' : 'Hearts unbroken')
+  for (const [seat, { panel, total, handPoints }] of scoreViews.entries()) {
+    panel.classList.toggle('taking-turn', state.phase === 'play' && state.turn === seat)
+    text(total, String(state.scores[seat]))
+    text(handPoints, `Hand +${endOfHand ? state.handScores[seat] : state.points[seat]}`)
+  }
+  for (const [seat, view] of trickViews.entries()) {
+    const card = state.trick.find(item => item.seat === seat)?.card ?? null
+    const { paper } = view
+    if (card !== view.card) {
+      view.card = card
+      paper.classList.toggle('empty', card === null)
+      if (card === null) {
+        paper.replaceChildren()
+        paper.removeAttribute('role')
+        paper.removeAttribute('aria-label')
+      } else {
+        paper.replaceChildren(face(card))
+        paper.setAttribute('role', 'img')
+        paper.setAttribute('aria-label', cardName(card))
+      }
+    }
+    paper.classList.toggle('takes-trick', state.phase === 'review' && state.winner === seat)
+  }
+}
+
+function renderHand(focused) {
+  const returnFocus = hand.contains(focused) || (focused === action && (action.hidden || action.disabled))
+  const previous = keys.current()
+  const cards = state.hands[0]
+  const passing = state.phase === 'pass'
   const legal = new Set(state.turn === 0 ? legalCards(state) : [])
-  const controls = state.hands[0].map(card => {
-    const control = button('', () => select(card), 'hearts-card')
-    control.dataset.card = card
-    control.tabIndex = -1
-    control.disabled = state.phase !== 'pass' && !legal.has(card)
-    const received = state.received?.includes(card)
-    if (received) control.classList.add('received')
-    control.setAttribute('aria-label', `${cardName(card)}${received ? ', received in the pass' : ''}`)
-    if (state.phase === 'pass') control.setAttribute('aria-pressed', String(selected.has(card)))
-    control.append(face(card))
-    return control
+  for (const [card, control] of handCards) {
+    if (!cards.includes(card)) {
+      control.remove()
+      handCards.delete(card)
+    }
+  }
+  usable = []
+  cards.forEach((card, index) => {
+    let control = handCards.get(card)
+    if (!control) {
+      control = button('', () => select(card), 'hearts-card')
+      control.dataset.card = card
+      control.tabIndex = -1
+      control.append(face(card))
+      handCards.set(card, control)
+      hand.insertBefore(control, hand.children[index] ?? null)
+    }
+    const disabled = !passing && !legal.has(card)
+    if (control.disabled !== disabled) control.disabled = disabled
+    const received = Boolean(state.received?.includes(card))
+    const label = `${cardName(card)}${received ? ', received in the pass' : ''}`
+    if (control.getAttribute('aria-label') !== label) control.setAttribute('aria-label', label)
+    control.classList.toggle('received', received)
+    if (passing) control.setAttribute('aria-pressed', String(selected.has(card)))
+    else control.removeAttribute('aria-pressed')
+    if (!disabled) usable.push(control)
   })
-  hand.replaceChildren(...controls)
-  const usable = controls.filter(control => !control.disabled)
-  keys.focus(usable.find(control => control.dataset.card === previous) ?? usable[0], focused)
-  handLabel.textContent = `Your hand · ${state.hands[0].length} cards`
-  const actions = { pass: 'Pass cards', review: 'Continue', round: 'Next hand', over: 'Play again' }
-  action.hidden = !actions[state.phase]
-  action.textContent = actions[state.phase] ?? ''
+  const nextFocus = usable.includes(previous) ? previous : usable[0]
+  if (nextFocus !== previous || (returnFocus && focused !== nextFocus)) keys.focus(nextFocus, returnFocus)
+  if (returnFocus && !nextFocus) {
+    // Keep keyboard players at the table while the other seats take their turns.
+    const fallback = !cards.length && !action.hidden ? action : hand
+    fallback.focus({ preventScroll: true })
+  }
+  text(handLabel, `Your hand · ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`)
+}
+
+function render() {
+  const focused = document.activeElement
+  renderTable()
+  action.hidden = !actionLabels[state.phase]
+  text(action, actionLabels[state.phase] ?? '')
   action.disabled = state.phase === 'pass' && selected.size !== 3
+  renderHand(focused)
   shell.announce(status())
   schedule()
 }
 
+shell.dialog.addEventListener('close', schedule)
 document.addEventListener('visibilitychange', schedule)
 render()
 save()

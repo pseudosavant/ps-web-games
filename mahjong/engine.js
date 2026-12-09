@@ -135,11 +135,18 @@ export function newBoard(layout, random = Math.random) {
 }
 
 export function validBoard(layout, codes) {
-  if (!Object.hasOwn(layouts, layout) || !Array.isArray(codes) || codes.length !== layouts[layout].slots.length ||
-      !codes.every(code => Number.isInteger(code) && code >= -1 && code < 42)) return false
+  if (!Object.hasOwn(layouts, layout) || !Array.isArray(codes) || codes.length !== layouts[layout].slots.length) return false
   const counts = new Map()
+  const bonuses = new Set()
   for (const code of codes) {
-    if (code >= 0) counts.set(group(code), (counts.get(group(code)) ?? 0) + 1)
+    if (!Number.isInteger(code) || code < -1 || code >= 42) return false
+    if (code === -1) continue
+    if (code >= 34) {
+      if (bonuses.has(code)) return false
+      bonuses.add(code)
+    }
+    const match = group(code)
+    counts.set(match, (counts.get(match) ?? 0) + 1)
   }
   return [...counts.values()].every(count => count <= 4 && count % 2 === 0)
 }

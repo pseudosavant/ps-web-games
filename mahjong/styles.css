@@ -9,6 +9,7 @@
   --max-width: 61rem;
 }
 .game-board { container-type: inline-size; }
+.tile-artwork { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .tile-viewport { overflow: auto; padding: .35rem 4px .45rem; }
 .tile-stack {
   --w: clamp(22px, calc((100cqw - 23px) / 12), 64px);

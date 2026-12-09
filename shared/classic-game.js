@@ -26,7 +26,8 @@ export function gameShell({ name, worker, rules, newGame, controls = [] }) {
   toolbar.setAttribute('role', 'group')
   toolbar.setAttribute('aria-label', 'Game controls')
   const more = node('details', 'menu')
-  more.append(node('summary', '', 'More'))
+  const summary = node('summary', '', 'More')
+  more.append(summary)
   const menu = node('div', 'menu-panel')
   const howTo = button('How to play', () => showDialog('How to play', rules.map(rule => node('p', '', rule))))
   const install = button('Install app', async () => {
@@ -61,9 +62,23 @@ export function gameShell({ name, worker, rules, newGame, controls = [] }) {
   dialog.append(title, content, dialogActions)
   main.replaceChildren(header, table, dialog)
 
+  function dismissMenu() {
+    summary.focus({ preventScroll: true })
+    more.open = false
+  }
+
+  // Give a modal opened from the menu a visible control to return focus to.
+  menu.addEventListener('click', event => {
+    if (more.open && event.target.closest('button')) dismissMenu()
+  }, { capture: true })
+  more.addEventListener('keydown', event => {
+    if (more.open && event.key === 'Escape') {
+      event.preventDefault()
+      dismissMenu()
+    }
+  })
   document.addEventListener('click', event => {
-    if (!more.open) return
-    if (!more.contains(event.target) || event.target.closest('.menu-panel button')) more.open = false
+    if (more.open && !more.contains(event.target)) more.open = false
   })
 
   function showDialog(label, body, choices = [{ label: 'Done' }]) {
@@ -144,7 +159,7 @@ export function boardKeys(root, buttons, neighbor) {
     }
   }
   root.addEventListener('focusin', event => {
-    if (buttons().includes(event.target)) focus(event.target, false)
+    if (event.target !== active && buttons().includes(event.target)) focus(event.target, false)
   })
   root.addEventListener('keydown', event => {
     const controls = buttons()

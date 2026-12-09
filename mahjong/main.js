@@ -1,17 +1,21 @@
 import { boardKeys, button, gameShell, node, storage } from '../shared/classic-game.js'
-import { isFree, layouts, newBoard, openPairs, redeal, removePair, validBoard } from './engine.js'
-import { tileArt, tileName } from './tile-art.js'
+import { group, isFree, layouts, newBoard, openPairs, redeal, removePair, validBoard } from './engine.js'
+import { createTileArtwork, tileName } from './tile-art.js'
 
 const store = storage('mahjong')
 const saved = store.read()
-let layout = validBoard(saved?.layout, saved?.codes) ? saved.layout : 'terraces'
-let codes = validBoard(layout, saved?.codes) ? saved.codes : newBoard(layout).codes
-let history = Array.isArray(saved?.history) && saved.history.every(item => validBoard(layout, item)) ? saved.history : []
+const restored = validBoard(saved?.layout, saved?.codes) ? saved : null
+let layout = restored?.layout ?? 'terraces'
+let codes = restored?.codes ?? newBoard(layout).codes
+let history = Array.isArray(restored?.history) && restored.history.every(item => validBoard(layout, item)) ? restored.history : []
 let selected = null
 let hint = []
 let zoomed = Boolean(saved?.zoomed)
 let available = []
-const artwork = new Map()
+let pairs = []
+let renderedLayout
+const tileButtons = []
+const artwork = createTileArtwork()
 const undoButton = button('Undo', undo)
 const hintButton = button('Hint', showHint)
 const shell = gameShell({
@@ -31,7 +35,7 @@ const tiles = node('div', 'tile-stack')
 tiles.setAttribute('role', 'group')
 tiles.setAttribute('aria-label', 'Mahjong tiles')
 viewport.append(tiles)
-shell.board.append(viewport)
+shell.board.append(artwork.library, viewport)
 const layoutText = node('strong')
 const countText = node('span')
 const pairsText = node('span')
@@ -43,7 +47,7 @@ const zoomButton = button('Larger tiles', () => {
 })
 const shuffleButton = button('Shuffle remaining', shuffle)
 shell.actions.append(shuffleButton, zoomButton)
-const keys = boardKeys(tiles, () => available)
+const keys = boardKeys(tiles, () => available, findNeighbor)
 
 function save() {
   if (!store.write({ layout, codes, history, zoomed })) shell.announce('This browser could not save your Mahjong board.')
@@ -53,7 +57,8 @@ function highlight() {
   for (const tile of available) {
     const id = Number(tile.dataset.tile)
     tile.classList.toggle('hint', hint.includes(id))
-    tile.setAttribute('aria-pressed', String(selected === id))
+    const pressed = String(selected === id)
+    if (tile.getAttribute('aria-pressed') !== pressed) tile.setAttribute('aria-pressed', pressed)
   }
 }
 
@@ -62,31 +67,96 @@ function renderZoom() {
   zoomButton.setAttribute('aria-pressed', String(zoomed))
 }
 
+function findNeighbor(key, from) {
+  const { slots } = layouts[layout]
+  const { x, y } = slots[Number(from.dataset.tile)]
+  let best = from
+  let distance = Infinity
+  for (const tile of available) {
+    const next = slots[Number(tile.dataset.tile)]
+    const dx = next.x - x
+    const dy = next.y - y
+    const forward = key === 'ArrowRight' ? dx : key === 'ArrowLeft' ? -dx : key === 'ArrowDown' ? dy : -dy
+    if (forward <= 0) continue
+    const side = key === 'ArrowRight' || key === 'ArrowLeft' ? dy : dx
+    const score = forward + 2 * Math.abs(side)
+    if (score < distance) {
+      best = tile
+      distance = score
+    }
+  }
+  return best
+}
+
+function drawTiles(slots) {
+  if (renderedLayout !== layout) {
+    tiles.replaceChildren()
+    tileButtons.length = 0
+    renderedLayout = layout
+  }
+  available = []
+  let next = null
+  // Work backward so a restored tile has a known insertion point in its layer.
+  for (let index = slots.length - 1; index >= 0; index -= 1) {
+    const code = codes[index]
+    let entry = tileButtons[index]
+    if (code < 0) {
+      entry?.button.remove()
+      continue
+    }
+    if (!entry) {
+      const tile = button('', null, 'mahjong-tile')
+      const { x, y, z } = slots[index]
+      tile.tabIndex = -1
+      tile.dataset.tile = index
+      tile.style.setProperty('--x', x)
+      tile.style.setProperty('--y', y)
+      tile.style.setProperty('--z', z)
+      entry = { button: tile, code: -1 }
+      tileButtons[index] = entry
+    }
+    const tile = entry.button
+    if (entry.code !== code) {
+      tile.setAttribute('aria-label', tileName(code))
+      tile.replaceChildren(artwork.face(code))
+      entry.code = code
+    }
+    const free = isFree(layout, codes, index)
+    if (tile.disabled === free) {
+      tile.disabled = !free
+      if (!free) {
+        tile.removeAttribute('aria-pressed')
+        tile.classList.remove('hint')
+      }
+    }
+    if (tile.parentElement !== tiles) tiles.insertBefore(tile, next)
+    next = tile
+    if (free) available.push(tile)
+  }
+  available.reverse()
+}
+
 function render(message, focusTiles = false) {
-  const previous = keys.current()?.dataset.tile
+  const previous = renderedLayout === layout ? keys.current()?.dataset.tile : undefined
   const hasFocus = focusTiles || tiles.contains(document.activeElement)
   const { slots, label } = layouts[layout]
-  available = []
-  tiles.replaceChildren(...slots.flatMap(({ x, y, z }, index) => {
-    const code = codes[index]
-    if (code < 0) return []
-    const free = isFree(layout, codes, index)
-    const tile = button('', null, 'mahjong-tile')
-    tile.disabled = !free
-    tile.tabIndex = -1
-    tile.dataset.tile = index
-    tile.style.setProperty('--x', x)
-    tile.style.setProperty('--y', y)
-    tile.style.setProperty('--z', z)
-    tile.setAttribute('aria-label', tileName(code))
-    if (!artwork.has(code)) artwork.set(code, tileArt(code))
-    tile.append(artwork.get(code).cloneNode(true))
-    if (free) available.push(tile)
-    return [tile]
-  }))
-  keys.focus(available.find(tile => tile.dataset.tile === previous) ?? available[0], hasFocus)
+  drawTiles(slots)
+  const oldPosition = slots[previous]
+  let focus = available.find(tile => tile.dataset.tile === previous)
+  if (!focus && oldPosition) {
+    let distance = Infinity
+    for (const tile of available) {
+      const position = slots[Number(tile.dataset.tile)]
+      const score = (position.x - oldPosition.x) ** 2 + (position.y - oldPosition.y) ** 2
+      if (score < distance) {
+        focus = tile
+        distance = score
+      }
+    }
+  }
+  keys.focus(focus ?? available[0], hasFocus)
   const remaining = codes.filter(code => code >= 0).length
-  const pairs = openPairs(layout, codes)
+  pairs = openPairs(layout, codes)
   layoutText.textContent = label
   countText.textContent = `Tiles ${remaining} / 144`
   pairsText.textContent = `Open pairs ${pairs.length}`
@@ -94,10 +164,9 @@ function render(message, focusTiles = false) {
   hintButton.disabled = !pairs.length
   shuffleButton.disabled = remaining === 0
   highlight()
-  if (message) shell.announce(message)
-  else if (!remaining) shell.announce('Board cleared.')
+  if (!remaining) shell.announce('Board cleared.')
   else if (!pairs.length) shell.announce('No matching pairs are free. Undo a match or shuffle the remaining tiles.')
-  else shell.announce('Select two matching free tiles.')
+  else shell.announce(message ?? 'Select two matching free tiles.')
 }
 
 function start(next) {
@@ -140,11 +209,27 @@ function shuffle() {
 }
 
 function showHint() {
+  if (!pairs.length) return
   selected = null
-  hint = openPairs(layout, codes)[0] ?? []
+  const view = viewport.getBoundingClientRect()
+  const bounds = new Map(available.map(tile => [Number(tile.dataset.tile), tile.getBoundingClientRect()]))
+  hint = pairs.find(pair => pair.every(index => {
+    const { left, right } = bounds.get(index)
+    return left >= view.left && right <= view.right
+  })) ?? pairs.find(pair => {
+    const [first, second] = pair.map(index => bounds.get(index))
+    return Math.max(first.right, second.right) - Math.min(first.left, second.left) <= view.width
+  }) ?? pairs[0]
+  const [first, second] = hint.map(index => bounds.get(index))
+  const left = Math.min(first.left, second.left)
+  const right = Math.max(first.right, second.right)
+  const fits = right - left <= view.width
   highlight()
-  for (const index of hint.slice(0, 1)) tiles.querySelector(`[data-tile="${index}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  if (hint.length) shell.announce(`Try the marked ${tileName(codes[hint[0]])} pair.`)
+  if (fits) viewport.scrollLeft += Math.min(0, left - view.left) + Math.max(0, right - view.right)
+  tileButtons[hint[0]].button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  const match = group(codes[hint[0]])
+  const name = typeof match === 'number' ? tileName(match) : match
+  shell.announce(`Try the marked ${name} pair.${fits ? '' : ' Select one to bring its match into view.'}`)
 }
 
 tiles.addEventListener('click', event => {
@@ -155,14 +240,21 @@ tiles.addEventListener('click', event => {
   if (next) {
     const matched = tileName(codes[index])
     const cleared = next.every(code => code < 0)
-    change(next, cleared ? 'You cleared the board.' : openPairs(layout, next).length ? `Matched ${matched}.` : null, true)
+    change(next, `Matched ${matched}.`, true)
     if (cleared) shell.showDialog('Board cleared!', [node('p', '', `You matched all 72 pairs on ${layouts[layout].label}.`)], [
       { label: 'View table' }, { label: 'Play again', primary: true, run: () => start(layout) },
     ])
+    else if (event.detail === 0) keys.current()?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   } else {
+    const partner = hint.includes(index) ? hint.find(id => id !== index) : undefined
     selected = selected === index ? null : index
-    hint = []
+    hint = selected !== null && partner !== undefined ? [partner] : []
     highlight()
+    if (hint.length) {
+      const match = tileButtons[partner].button
+      if (event.detail === 0) keys.focus(match, true)
+      match.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
     shell.announce(selected === null ? 'Selection cleared.' : `Selected ${tileName(codes[index])}. Choose a match.`)
   }
 })

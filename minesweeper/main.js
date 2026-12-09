@@ -8,9 +8,15 @@ let elapsed = Number.isFinite(saved?.elapsed) && saved.elapsed >= 0 ? saved.elap
 const best = Object.fromEntries(Object.keys(difficulties).filter(mode =>
   Number.isFinite(saved?.best?.[mode]) && saved.best[mode] >= 0).map(mode => [mode, saved.best[mode]]))
 let running = null
+let clockTimer
 let flagMode = false
 let buttons = []
 let paintedMode
+let gridFrame
+let resolution
+let gridStep = 1
+let gridX = 0
+let gridY = 0
 const clock = node('span', '', '0:00')
 const stats = node('span')
 const modeLabel = node('strong')
@@ -57,6 +63,39 @@ const keys = boardKeys(grid, () => buttons, (key, target) => {
   return buttons[nextY * width + nextX]
 })
 
+function alignGrid() {
+  if (gridFrame !== undefined) return
+  gridFrame = requestAnimationFrame(() => {
+    gridFrame = undefined
+    const first = buttons[0]?.getBoundingClientRect()
+    if (!first) return
+    const left = first.left - gridX
+    const top = first.top - gridY
+    gridX = Math.round(left / gridStep) * gridStep - left
+    gridY = Math.round(top / gridStep) * gridStep - top
+    grid.style.setProperty('--snap-x', `${gridX}px`)
+    grid.style.setProperty('--snap-y', `${gridY}px`)
+  })
+}
+
+function watchResolution() {
+  const density = window.devicePixelRatio || 1
+  const pixel = 1 / density
+  // A whole number of CSS and device pixels keeps edges on the same paint boundaries.
+  gridStep = [1, 2, 4, 8].find(step => Math.abs(step * density - Math.round(step * density)) < 0.0001) ?? pixel
+  grid.style.setProperty('--pixel', `${pixel}px`)
+  grid.style.setProperty('--step', `${gridStep}px`)
+  resolution = matchMedia(`(resolution: ${density}dppx)`)
+  resolution.addEventListener('change', watchResolution, { once: true })
+  alignGrid()
+}
+
+const resize = new ResizeObserver(alignGrid)
+resize.observe(grid)
+resize.observe(shell.meter)
+window.addEventListener('resize', alignGrid)
+watchResolution()
+
 function elapsedNow() {
   return elapsed + (running === null ? 0 : performance.now() - running)
 }
@@ -67,7 +106,20 @@ function formatTime(milliseconds) {
 }
 
 function tick() {
-  clock.textContent = `Time ${formatTime(elapsedNow())}`
+  const time = `Time ${formatTime(elapsedNow())}`
+  if (clock.textContent !== time) clock.textContent = time
+}
+
+function resumeClock() {
+  if (state.status !== 'playing' || running !== null || document.hidden) return
+  running = performance.now()
+  clockTimer = setInterval(tick, 500)
+}
+
+function pauseClock() {
+  elapsed = elapsedNow()
+  running = null
+  clearInterval(clockTimer)
 }
 
 function save() {
@@ -76,8 +128,8 @@ function save() {
 
 function start(mode) {
   if (!Object.hasOwn(difficulties, mode)) return
+  pauseClock()
   elapsed = 0
-  running = null
   state = newField(mode)
   flagMode = false
   flagModeButton.setAttribute('aria-pressed', 'false')
@@ -86,7 +138,7 @@ function start(mode) {
   save()
 }
 
-function render(message) {
+function render(message, before) {
   const { width, mines, label } = difficulties[state.mode]
   if (paintedMode !== state.mode) {
     paintedMode = state.mode
@@ -101,10 +153,12 @@ function render(message) {
     })
     grid.replaceChildren(...buttons)
     keys.focus(buttons[0], false)
+    alignGrid()
   }
   const lost = state.status === 'lost'
   buttons.forEach((cell, index) => {
     const shown = state.cells[index]
+    if (!lost && before?.cells[index] === shown) return
     const value = state.field?.[index]
     const hit = index === state.hit
     const wrong = lost && shown === 2 && value !== -1
@@ -112,31 +166,32 @@ function render(message) {
     const number = exposed && value > 0 ? String(value) : ''
     const kind = hit ? 'hit' : wrong ? 'wrong' : exposed ? 'open' : shown === 2 ? 'flagged' : 'closed'
     const mark = exposed && value === -1 ? '✹' : wrong ? '×' : shown === 2 ? '⚑' : shown === 1 && value ? String(value) : ''
-    const description = wrong ? 'incorrect flag' : exposed ? (value === -1 ? 'mine' : value === 0 ? 'clear' : `${value} adjacent mines`) : shown === 2 ? 'flagged' : 'covered'
+    const description = hit ? 'triggered mine' : wrong ? 'incorrect flag' : exposed ? (value === -1 ? 'mine' : value === 0 ? 'clear' : `${value} adjacent mines`) : shown === 2 ? 'flagged' : 'covered'
     const label = `Row ${Math.floor(index / width) + 1}, column ${index % width + 1}, ${description}`
     if (cell.dataset.kind !== kind) cell.dataset.kind = kind
     if (cell.dataset.value !== number) cell.dataset.value = number
     if (cell.textContent !== mark) cell.textContent = mark
     if (cell.getAttribute('aria-label') !== label) cell.setAttribute('aria-label', label)
   })
-  modeLabel.textContent = label
+  if (modeLabel.textContent !== label) modeLabel.textContent = label
   const remaining = mines - state.cells.filter(cell => cell === 2).length
-  stats.textContent = `Mines remaining ${remaining}`
-  if (best[state.mode] !== undefined) record.textContent = `Best ${formatTime(best[state.mode])}`
-  else record.textContent = ''
+  const count = `Mines remaining ${remaining}`
+  if (stats.textContent !== count) stats.textContent = count
+  const time = best[state.mode] === undefined ? '' : `Best ${formatTime(best[state.mode])}`
+  if (record.textContent !== time) record.textContent = time
   tick()
   if (message) shell.announce(message)
 }
 
 function useCell(index, flag) {
-  const next = flag ? toggleFlag(state, index) : reveal(state, index)
-  if (next === state) return
+  const before = state
+  const next = flag ? toggleFlag(before, index) : reveal(before, index)
+  if (next === before) return
   state = next
-  if (state.status === 'playing' && running === null && !document.hidden) running = performance.now()
+  resumeClock()
   let message
   if (state.status === 'won' || state.status === 'lost') {
-    elapsed = elapsedNow()
-    running = null
+    pauseClock()
     if (state.status === 'won') {
       const previous = best[state.mode]
       if (previous === undefined || elapsed < previous) best[state.mode] = elapsed
@@ -144,7 +199,7 @@ function useCell(index, flag) {
     } else message = 'You uncovered a mine. Start a new game to try again.'
   } else if (flag) message = state.cells[index] === 2 ? 'Flag placed.' : 'Flag removed.'
   else if (state.cells[index] === 1) message = state.field[index] ? `${state.field[index]} adjacent mines.` : 'Safe area revealed.'
-  render(message)
+  render(message, before)
   save()
 }
 
@@ -161,17 +216,19 @@ grid.addEventListener('contextmenu', event => {
 grid.addEventListener('keydown', event => {
   if (event.key.toLowerCase() === 'f' && event.target.matches('[data-cell]')) {
     event.preventDefault()
-    useCell(Number(event.target.dataset.cell), true)
+    if (!event.repeat) useCell(Number(event.target.dataset.cell), true)
   }
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    elapsed = elapsedNow()
-    running = null
+    pauseClock()
     save()
-  } else if (state.status === 'playing' && running === null) running = performance.now()
+  } else resumeClock()
 })
-window.addEventListener('pagehide', save)
-if (state.status === 'playing' && !document.hidden) running = performance.now()
+window.addEventListener('pagehide', () => {
+  pauseClock()
+  save()
+})
+window.addEventListener('pageshow', resumeClock)
+resumeClock()
 render(state.status === 'ready' ? 'Choose any square. Your first reveal is safe.' : state.status === 'won' ? 'Minefield cleared.' : state.status === 'lost' ? 'You uncovered a mine.' : 'Minefield resumed.')
-setInterval(tick, 500)

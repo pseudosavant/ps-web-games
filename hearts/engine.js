@@ -97,13 +97,28 @@ export function computerCard(state) {
   const asc = legal.slice().sort((a, b) => value(a) - value(b))
   if (!state.trick.length) return asc.find(card => cardSuit(card) !== 3 || value(card) < 12) ?? asc[0]
   const best = bestInTrick(state.trick)
+  const shooter = state.points[best.seat] >= 13 && state.points.every((score, seat) => !score || seat === best.seat)
   if (cardSuit(asc[0]) !== cardSuit(best.card)) {
+    // Avoid feeding a possible moon while there is still a harmless discard.
+    if (shooter) {
+      const harmless = asc.findLast(card => !penalty(card))
+      if (harmless !== undefined) return harmless
+    }
     return asc.slice().sort((a, b) => penalty(b) - penalty(a) || value(b) - value(a))[0]
   }
   const safe = asc.filter(card => value(card) < value(best.card))
+  const last = state.trick.length === 3
+  if (last && shooter && state.trick.some(({ card }) => penalty(card))) {
+    const take = asc.find(card => card !== queenOfSpades && value(card) > value(best.card))
+    if (take !== undefined) return take
+  }
+  if (safe.includes(queenOfSpades)) return queenOfSpades
+  if (last && state.trick.every(({ card }) => !penalty(card))) {
+    const highest = asc.findLast(card => !penalty(card))
+    if (highest !== undefined) return highest
+  }
   if (safe.length) return safe.at(-1)
-  const lastWithoutPoints = state.trick.length === 3 && state.trick.every(({ card }) => !penalty(card))
-  return lastWithoutPoints ? (asc.filter(card => !penalty(card)).at(-1) ?? asc[0]) : asc[0]
+  return asc[0]
 }
 
 export function validMatch(state) {

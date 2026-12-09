@@ -20,7 +20,7 @@
   --down: 0;
   --up: 0;
   --down-step: max(6px, calc(var(--width) * .13));
-  --up-step: max(12px, calc(var(--width) * .41));
+  --up-step: max(17px, calc(var(--width) * .41));
   display: grid;
   grid-template-columns: repeat(10, var(--width));
   gap: var(--gap);
@@ -52,3 +52,19 @@
 .spider-card:is(.selected, .hint-from), .spider-column:is(.target, .hint-to) > .spider-card:last-child { box-shadow: 0 0 0 2px var(--mark), 0 0 0 3px #1e1727; }
 .spider-card:is(.selected, .hint-from) { --mark: #ffca5e; }
 .spider-column:is(.target, .hint-to) { --mark: #94f2e1; }
+.spider-card.hint-from::after, .spider-column.hint-to > .spider-card:last-child::after {
+  position: absolute;
+  z-index: 1;
+  inset: 2px 2px auto auto;
+  padding: 0 3px;
+  border: 1px solid #2e1b35;
+  border-radius: .24rem;
+  background: var(--mark);
+  color: #2e1b35;
+  font-size: .69rem;
+  font-weight: 750;
+  line-height: 1.15;
+  pointer-events: none;
+}
+.spider-card.hint-from::after { content: '1'; }
+.spider-column.hint-to > .spider-card:last-child::after { content: '2'; }

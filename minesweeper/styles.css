@@ -10,30 +10,40 @@
 }
 .field-viewport { overflow: auto; padding: 4px; }
 .mine-grid {
-  --cell: clamp(27px, calc((100cqw - 14px) / var(--columns) - 1px), var(--max-cell));
+  --cell: clamp(27px, calc((100cqw - 14px) / var(--columns)), var(--max-cell));
+  --pitch: var(--cell);
+  --line: #0f1c26;
   display: grid;
-  grid-template-columns: repeat(var(--columns), var(--cell));
+  grid-template-columns: repeat(var(--columns), var(--pitch));
+  grid-auto-rows: var(--pitch);
   width: max-content;
   margin-inline: auto;
-  gap: 1px;
-  background: #0f1c26;
+  position: relative;
+  left: var(--snap-x, 0px);
+  top: var(--snap-y, 0px);
+  background: var(--line);
   border: 2px solid #172733;
   border-radius: .43rem;
   padding: 1px;
+}
+@supports (width: round(down, 36px, 4px)) {
+  .mine-grid { --pitch: round(down, var(--cell), var(--step, 1px)); }
 }
 .game-board { container-type: inline-size; }
 .mine-grid.larger { --cell: clamp(38px, 9cqw, 48px); }
 .mine-cell {
   display: grid;
   place-items: center;
-  aspect-ratio: 1;
   min-width: 0;
+  min-height: 0;
   padding: 0;
-  border: 1px solid #90b0c3;
-  border-radius: .18rem;
+  border: 0;
+  border-inline-end: var(--pixel, 1px) solid var(--line);
+  border-block-end: var(--pixel, 1px) solid var(--line);
   color: #14212f;
   background: linear-gradient(150deg, #c7dde1, #97b7c4);
-  box-shadow: inset 0 -2px #6492a755;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px #90b0c3, inset 0 -2px #6492a755;
   font-size: clamp(.86rem, 5cqw, 1.26rem);
   font-weight: 800;
   line-height: 1;
@@ -41,9 +51,9 @@
   user-select: none;
 }
 .mine-cell:focus-visible { position: relative; z-index: 1; outline-offset: -2px; outline-color: #773858; }
-.mine-cell[data-kind="open"] { background: #edf2e9; border-color: #abc1c4; box-shadow: none; }
-.mine-cell[data-kind="flagged"] { color: #6f2141; background: #efcf9b; }
-.mine-cell[data-kind="hit"], .mine-cell[data-kind="wrong"] { background: #9c3454; border-color: #f191a2; color: #fff4e6; }
+.mine-cell[data-kind="open"] { background: #edf2e9 padding-box; box-shadow: none; }
+.mine-cell[data-kind="flagged"] { color: #6f2141; background: #efcf9b padding-box; box-shadow: none; }
+.mine-cell[data-kind="hit"], .mine-cell[data-kind="wrong"] { background: #9c3454 padding-box; box-shadow: none; color: #fff4e6; }
 .mine-cell[data-value="1"] { color: #164ca2; }
 .mine-cell[data-value="2"] { color: #245e37; }
 .mine-cell[data-value="3"] { color: #a0273e; }
