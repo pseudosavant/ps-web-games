@@ -128,7 +128,7 @@ export function gameShell({ name, worker, rules, newGame, controls = [], menuCon
   })
 
   return {
-    board, meter, actions, dialog, choose, showDialog,
+    board, meter, status, actions, dialog, choose, showDialog,
     announce(message) { if (status.textContent !== message) status.textContent = message },
   }
 }

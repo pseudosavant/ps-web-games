@@ -49,12 +49,22 @@ const zoomButton = button('Larger tiles', () => {
 const shuffleButton = button('Shuffle remaining', shuffle)
 shell.actions.append(shuffleButton, zoomButton)
 const keys = boardKeys(tiles, () => available, findNeighbor)
+const compactViewport = matchMedia('(max-width: 40rem), (max-height: 32rem)')
+
+function positionStatus() {
+  if (compactViewport.matches) shell.board.before(shell.status)
+  else shell.actions.before(shell.status)
+}
+
+compactViewport.addEventListener('change', positionStatus)
+positionStatus()
 
 function save() {
   if (!store.write({ layout, codes, history, zoomed })) shell.announce('This browser could not save your Mahjong board.')
 }
 
 function highlight() {
+  shell.status.classList.toggle('has-mismatch', mismatch.length > 0)
   for (const tile of available) {
     const id = Number(tile.dataset.tile)
     tile.classList.toggle('hint', hint.includes(id))

@@ -52,6 +52,21 @@
 }
 .trick-card.empty { border: 1px dashed #d3a4af85; background: #3b2135; box-shadow: none; }
 .trick-card.takes-trick { box-shadow: 0 0 0 2px #f7cd89, 0 2px 5px #160c17a6; }
+.hearts-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-block-end: .65rem;
+  padding: .32rem .42rem .32rem .62rem;
+  border: 1px solid var(--edge);
+  border-radius: .5rem;
+  background: var(--panel);
+  font-size: .8rem;
+}
+.hearts-review .table-actions { flex: none; }
+.hearts-review .table-actions button { min-height: 44px; }
+.hearts-review:empty, .table-footer:empty { display: none; }
 .hand-label { margin: 0 0 .45rem; color: #ffdfcf; font-size: .78rem; font-weight: 700; }
 .hearts-hand {
   display: grid;

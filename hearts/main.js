@@ -58,12 +58,15 @@ const trickViews = names.map((name, seat) => {
   trick.append(area)
   return { paper, card: null }
 })
+const review = node('div', 'hearts-review')
+const footer = shell.actions.parentElement
+const narrowTable = matchMedia('(max-width: 43rem)')
 const handLabel = node('p', 'hand-label', 'Your hand')
 const hand = node('div', 'hearts-hand')
 hand.setAttribute('role', 'group')
 hand.setAttribute('aria-label', 'Your hand')
 hand.tabIndex = -1
-shell.board.append(scores, trick, handLabel, hand)
+shell.board.append(scores, trick, review, handLabel, hand)
 const action = button('', runAction, 'primary')
 shell.actions.append(action)
 const handCards = new Map()
@@ -262,12 +265,21 @@ function renderHand(focused) {
   text(handLabel, `Your hand · ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`)
 }
 
+function positionReview() {
+  const destination = narrowTable.matches && state.phase === 'review' ? review : footer
+  if (shell.actions.parentElement === destination) return
+  const keepActionFocus = document.activeElement === action
+  destination.append(shell.status, shell.actions)
+  if (keepActionFocus && !action.hidden) action.focus({ preventScroll: true })
+}
+
 function render() {
   const focused = document.activeElement
   renderTable()
   action.hidden = !actionLabels[state.phase]
   text(action, actionLabels[state.phase] ?? '')
   action.disabled = state.phase === 'pass' && selected.size !== 3
+  positionReview()
   renderHand(focused)
   shell.announce(status())
   schedule()
@@ -275,5 +287,6 @@ function render() {
 
 shell.dialog.addEventListener('close', schedule)
 document.addEventListener('visibilitychange', schedule)
+narrowTable.addEventListener('change', positionReview)
 render()
 save()

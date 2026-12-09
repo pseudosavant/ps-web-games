@@ -9,6 +9,17 @@
   --max-width: 61rem;
 }
 .game-board { container-type: inline-size; }
+.table > .status {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 1;
+  padding: .45rem clamp(.55rem, 2vw, 1rem);
+  border-bottom: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: clamp(.76rem, 2.5vw, .93rem);
+}
+.table > .status.has-mismatch { color: #fff0ca; font-weight: 700; }
 .tile-artwork { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .tile-viewport { overflow: auto; padding: .35rem 4px .45rem; }
 .tile-stack {

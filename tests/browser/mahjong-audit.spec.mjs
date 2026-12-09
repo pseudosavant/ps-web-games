@@ -91,3 +91,25 @@ test('brings a distant hinted match into view on a zoomed board', { tag: '@touch
   await tile(page, second).tap()
   await expect(page.getByRole('dialog', { name: 'Board cleared!' })).toBeVisible()
 })
+
+test('shows a zoomed board mismatch without scrolling the page on a short phone', { tag: '@touch' }, async ({ page }) => {
+  const plum = tileAt(0, 5)
+  const orchid = tileAt(0, 7)
+  const spring = tileAt(22, 5)
+  const summer = tileAt(22, 7)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await seed(page, [[plum, 38], [orchid, 39], [spring, 34], [summer, 35]])
+  await page.goto(path)
+
+  await page.getByRole('button', { name: 'Larger tiles' }).tap()
+  await tile(page, plum).tap()
+  await tile(page, spring).tap()
+
+  const status = page.getByRole('status')
+  await expect(status).toHaveText('No match. Selected Spring season.')
+  await expect(status).toBeInViewport({ ratio: 1 })
+  await expect(tile(page, plum)).toHaveClass(/mismatch/)
+  await expect(tile(page, spring)).toHaveClass(/mismatch/)
+  expect(await page.locator('.tile-viewport').evaluate(viewport => viewport.scrollLeft)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+})

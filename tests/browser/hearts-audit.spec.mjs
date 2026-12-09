@@ -35,6 +35,36 @@ function firstTrick() {
   return state
 }
 
+test('shows a completed trick and Continue without scrolling on a short phone', { tag: '@touch' }, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.clock.install()
+  await page.addInitScript(({ key, state }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(state))
+    localStorage.setItem('ps-web-games-hearts-settings-v1', JSON.stringify({ reviewMode: 'manual' }))
+  }, { key, state: openingHand() })
+  await page.goto(path)
+  await page.getByRole('button', { name: 'Two of clubs' }).tap()
+  await page.clock.runFor(3500)
+
+  const next = page.getByRole('button', { name: 'Continue' })
+  const result = page.getByRole('status')
+  const cards = page.getByRole('group', { name: 'Current trick' }).getByRole('img')
+  await expect(cards).toHaveCount(4)
+  await expect(result).toHaveText('You took the trick.')
+  await expect(result).toBeInViewport({ ratio: 1 })
+  await expect(next).toBeInViewport({ ratio: 1 })
+  expect((await next.boundingBox()).height).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  await page.reload()
+  await expect(cards).toHaveCount(4)
+  await expect(next).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await next.tap()
+  await expect(cards).toHaveCount(0)
+  await expect(next).toHaveCount(0)
+})
+
 async function openTrickReview(page) {
   await page.getByText('More', { exact: true }).click()
   await page.getByRole('button', { name: 'Trick review' }).click()
