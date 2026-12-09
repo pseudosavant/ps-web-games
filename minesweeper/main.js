@@ -5,6 +5,7 @@ const store = storage('minesweeper')
 const saved = store.read()
 let state = validField(saved?.board) ? saved.board : newField('beginner')
 let elapsed = Number.isFinite(saved?.elapsed) && saved.elapsed >= 0 ? saved.elapsed : 0
+let largerSquares = saved?.largerSquares === true
 const best = Object.fromEntries(Object.keys(difficulties).filter(mode =>
   Number.isFinite(saved?.best?.[mode]) && saved.best[mode] >= 0).map(mode => [mode, saved.best[mode]]))
 let running = null
@@ -28,10 +29,10 @@ const flagModeButton = button('Flag mode', () => {
 })
 flagModeButton.setAttribute('aria-pressed', 'false')
 const zoom = button('Larger squares', () => {
-  const larger = grid.classList.toggle('larger')
-  zoom.setAttribute('aria-pressed', String(larger))
+  largerSquares = !largerSquares
+  renderSquareSize()
+  save()
 })
-zoom.setAttribute('aria-pressed', 'false')
 const shell = gameShell({
   name: 'Minesweeper', worker: new URL('./sw.js', import.meta.url),
   rules: [
@@ -52,6 +53,7 @@ viewport.append(grid)
 shell.board.append(viewport)
 shell.meter.append(modeLabel, stats, clock, record)
 shell.actions.append(zoom)
+renderSquareSize()
 
 const keys = boardKeys(grid, () => buttons, (key, target) => {
   const { width, height } = difficulties[state.mode]
@@ -123,7 +125,16 @@ function pauseClock() {
 }
 
 function save() {
-  if (!store.write({ board: state, elapsed: elapsedNow(), best })) shell.announce('This browser could not save your minefield.')
+  if (!store.write({ board: state, elapsed: elapsedNow(), best, largerSquares })) shell.announce('This browser could not save your minefield.')
+}
+
+function renderSquareSize() {
+  grid.classList.toggle('larger', largerSquares)
+  zoom.setAttribute('aria-pressed', String(largerSquares))
+}
+
+function clueLabel(count) {
+  return `${count} adjacent ${count === 1 ? 'mine' : 'mines'}`
 }
 
 function start(mode) {
@@ -166,7 +177,7 @@ function render(message, before) {
     const number = exposed && value > 0 ? String(value) : ''
     const kind = hit ? 'hit' : wrong ? 'wrong' : exposed ? 'open' : shown === 2 ? 'flagged' : 'closed'
     const mark = exposed && value === -1 ? '✹' : wrong ? '×' : shown === 2 ? '⚑' : shown === 1 && value ? String(value) : ''
-    const description = hit ? 'triggered mine' : wrong ? 'incorrect flag' : exposed ? (value === -1 ? 'mine' : value === 0 ? 'clear' : `${value} adjacent mines`) : shown === 2 ? 'flagged' : 'covered'
+    const description = hit ? 'triggered mine' : wrong ? 'incorrect flag' : exposed ? (value === -1 ? 'mine' : value === 0 ? 'clear' : clueLabel(value)) : shown === 2 ? 'flagged' : 'covered'
     const label = `Row ${Math.floor(index / width) + 1}, column ${index % width + 1}, ${description}`
     if (cell.dataset.kind !== kind) cell.dataset.kind = kind
     if (cell.dataset.value !== number) cell.dataset.value = number
@@ -198,7 +209,7 @@ function useCell(index, flag) {
       message = `Minefield cleared in ${formatTime(elapsed)}.${previous === undefined || elapsed < previous ? ' New best time.' : ''}`
     } else message = 'You uncovered a mine. Start a new game to try again.'
   } else if (flag) message = state.cells[index] === 2 ? 'Flag placed.' : 'Flag removed.'
-  else if (state.cells[index] === 1) message = state.field[index] ? `${state.field[index]} adjacent mines.` : 'Safe area revealed.'
+  else if (state.cells[index] === 1) message = state.field[index] ? `${clueLabel(state.field[index])}.` : 'Safe area revealed.'
   render(message, before)
   save()
 }

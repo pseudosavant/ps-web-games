@@ -44,4 +44,21 @@
 .mahjong-tile:focus-visible { outline-offset: -2px; outline-color: #106b62; }
 .mahjong-tile[aria-pressed="true"], .mahjong-tile.hint { outline: 2px solid #74f0d4; outline-offset: -3px; background: #fff3c5; }
 .mahjong-tile.hint { outline-color: #a03252; }
+.mahjong-tile.mismatch::after {
+  content: "×";
+  content: "×" / "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: clamp(12px, 2.5cqw, 17px);
+  aspect-ratio: 1;
+  border: 1px solid #fff8df;
+  border-radius: 50%;
+  background: #822440;
+  color: #fff;
+  font: 700 clamp(10px, 2.1cqw, 14px) / 1 system-ui, sans-serif;
+  pointer-events: none;
+}
 .table-actions button[aria-pressed="true"] { background: var(--accent); color: #30221b; }

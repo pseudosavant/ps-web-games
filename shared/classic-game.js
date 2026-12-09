@@ -14,7 +14,7 @@ export function button(label, action, className = '') {
   return control
 }
 
-export function gameShell({ name, worker, rules, newGame, controls = [] }) {
+export function gameShell({ name, worker, rules, newGame, controls = [], menuControls = [] }) {
   const main = document.querySelector('main')
   const header = node('header', 'masthead')
   const heading = node('div')
@@ -37,7 +37,7 @@ export function gameShell({ name, worker, rules, newGame, controls = [] }) {
   })
   const update = button('Apply app update', () => pwa.applyUpdate())
   install.hidden = update.hidden = true
-  menu.append(howTo, install, update)
+  menu.append(howTo, ...menuControls, install, update)
   more.append(menu)
   toolbar.append(button('New game', newGame, 'primary'), ...controls, more)
   header.append(heading, toolbar)

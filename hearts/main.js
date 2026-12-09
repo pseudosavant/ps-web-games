@@ -4,6 +4,14 @@ import { advanceTrick, computerCard, legalCards, newRound, passCards, passDirect
 
 const names = ['You', 'West', 'North', 'East']
 const store = storage('hearts')
+const settings = storage('hearts-settings')
+const reviewModes = [
+  { value: 'normal', label: 'Normal', delay: 1150 },
+  { value: 'slower', label: 'Slower', delay: 3000 },
+  { value: 'manual', label: 'Manual', delay: null },
+]
+const savedMode = settings.read()?.reviewMode
+let reviewMode = reviewModes.find(mode => mode.value === savedMode) ?? reviewModes[0]
 const saved = store.read()
 const restored = validMatch(saved)
 let state = restored ? saved : newRound()
@@ -23,6 +31,7 @@ const shell = gameShell({
   newGame: () => shell.showDialog('Start a new match?', [node('p', '', 'A new match starts everyone at zero.')], [
     { label: 'Cancel' }, { label: 'Start match', primary: true, run: start },
   ]),
+  menuControls: [button('Trick review', chooseReviewMode)],
 })
 const handNumber = node('strong')
 const trickNumber = node('span')
@@ -76,6 +85,35 @@ function start() {
   update(newRound())
 }
 
+function chooseReviewMode() {
+  clearTimeout(timer)
+  const options = node('div', 'game-options')
+  const fields = node('fieldset')
+  fields.append(node('legend', '', 'Review pace'))
+  for (const mode of reviewModes) {
+    const label = node('label')
+    const input = node('input')
+    input.type = 'radio'
+    input.name = 'review-mode'
+    input.value = mode.value
+    input.checked = mode === reviewMode
+    input.autofocus = input.checked
+    label.append(input, node('span', '', mode.label))
+    fields.append(label)
+  }
+  options.append(node('p', '', 'Slower leaves the cards on the table for three seconds. Manual waits for you to choose Continue.'), fields)
+  shell.showDialog('Trick review', [options], [
+    { label: 'Cancel' },
+    {
+      label: 'Save', primary: true,
+      run() {
+        reviewMode = reviewModes.find(mode => mode.value === fields.querySelector('input:checked').value)
+        if (!settings.write({ reviewMode: reviewMode.value })) shell.announce('This browser could not save your Hearts setting.')
+      },
+    },
+  ])
+}
+
 function update(next) {
   if (!next) return
   state = next
@@ -92,7 +130,7 @@ function step() {
 function schedule() {
   clearTimeout(timer)
   if (document.hidden || shell.dialog.open) return
-  if (state.phase === 'review') timer = setTimeout(step, 1150)
+  if (state.phase === 'review' && reviewMode.delay !== null) timer = setTimeout(step, reviewMode.delay)
   else if (state.phase === 'play' && state.turn !== 0) timer = setTimeout(step, 315)
 }
 
@@ -217,8 +255,8 @@ function renderHand(focused) {
   const nextFocus = usable.includes(previous) ? previous : usable[0]
   if (nextFocus !== previous || (returnFocus && focused !== nextFocus)) keys.focus(nextFocus, returnFocus)
   if (returnFocus && !nextFocus) {
-    // Keep keyboard players at the table while the other seats take their turns.
-    const fallback = !cards.length && !action.hidden ? action : hand
+    const reviewingManually = state.phase === 'review' && reviewMode.delay === null
+    const fallback = reviewingManually || (!cards.length && !action.hidden) ? action : hand
     fallback.focus({ preventScroll: true })
   }
   text(handLabel, `Your hand · ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`)

@@ -12,6 +12,7 @@
 .stock-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .45rem; margin-bottom: .55rem; }
 .stock-controls button[aria-pressed="true"] { color: #2e1b35; background: var(--accent); }
 .stock-controls button:disabled { opacity: .56; }
+.stock-reason { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .875rem; }
 .spider-scroll { overflow: auto; padding: 3px 3px .45rem; }
 .spider-tableau {
   --gap: clamp(3px, 1cqw, 11px);

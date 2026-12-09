@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { newField, reveal } from '../../minesweeper/engine.js'
 
 test.use({ deviceScaleFactor: 1.25 })
 
@@ -60,6 +61,44 @@ test('paints uniform one-pixel separators at 125% scaling', async ({ page }) => 
   await page.getByRole('button', { name: 'Start game' }).click()
   await expect(page.locator('.mine-cell')).toHaveCount(480)
   await expect.poll(() => separatorWidths(page, 30, 16)).toEqual([Array(29).fill(1), Array(15).fill(1)])
+})
+
+test('keeps the square size and board when upgrading a save and reloading', async ({ page }) => {
+  const board = reveal(newField('beginner'), 40, () => 0.3)
+  await page.addInitScript(legacyBoard => {
+    const key = 'ps-web-games-minesweeper-v1'
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ board: legacyBoard, elapsed: 0, best: {} }))
+  }, board)
+  await page.goto(path)
+
+  const zoom = page.getByRole('button', { name: 'Larger squares' })
+  const grid = page.getByRole('group', { name: 'Minefield' })
+  const single = grid.locator('[data-cell="1"]')
+  const plural = grid.locator('[data-cell="11"]')
+  await expect(zoom).toHaveAttribute('aria-pressed', 'false')
+  await single.click()
+  await expect(single).toHaveAccessibleName('Row 1, column 2, 1 adjacent mine')
+  await expect(page.getByRole('status')).toHaveText('1 adjacent mine.')
+  await plural.click()
+  await expect(plural).toHaveAccessibleName('Row 2, column 3, 2 adjacent mines')
+  await expect(page.getByRole('status')).toHaveText('2 adjacent mines.')
+
+  await zoom.click()
+  await page.reload()
+  await expect(zoom).toHaveAttribute('aria-pressed', 'true')
+  await expect(grid).toHaveClass(/\blarger\b/)
+  await expect(single).toHaveAttribute('data-kind', 'open')
+  await expect(plural).toHaveAttribute('data-kind', 'open')
+
+  await page.getByRole('button', { name: 'New game' }).click()
+  await page.getByRole('radio', { name: /^Expert/ }).check()
+  await page.getByRole('button', { name: 'Start game' }).click()
+  await expect(zoom).toHaveAttribute('aria-pressed', 'true')
+  await expect(grid).toHaveClass(/\blarger\b/)
+  await zoom.click()
+  await page.reload()
+  await expect(zoom).toHaveAttribute('aria-pressed', 'false')
+  await expect(grid).not.toHaveClass(/\blarger\b/)
 })
 
 test('returning from help restores keyboard focus to the game menu', async ({ page }) => {

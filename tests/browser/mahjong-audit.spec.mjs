@@ -40,6 +40,42 @@ test('moves in the requested board direction and preserves tile elements through
   await expect(tile(page, topLeft)).toBeEnabled()
 })
 
+test('marks mismatched tiles and keeps the second tile selected for a match', async ({ page }) => {
+  const plum = tileAt(0, 5)
+  const orchid = tileAt(0, 7)
+  const spring = tileAt(22, 5)
+  const summer = tileAt(22, 7)
+  await seed(page, [[plum, 38], [orchid, 39], [spring, 34], [summer, 35]])
+  await page.goto(path)
+  const status = page.getByRole('status')
+  const mismatchedTiles = page.locator('.mahjong-tile.mismatch')
+
+  await tile(page, plum).click()
+  await tile(page, spring).click()
+  await expect(status).toHaveText('No match. Selected Spring season.')
+  await expect(tile(page, plum)).toHaveClass(/mismatch/)
+  await expect(tile(page, spring)).toHaveClass(/mismatch/)
+  await expect(tile(page, plum)).toHaveAttribute('aria-pressed', 'false')
+  await expect(tile(page, spring)).toHaveAttribute('aria-pressed', 'true')
+
+  await page.keyboard.press('Escape')
+  await expect(status).toHaveText('Selection cleared.')
+  await expect(mismatchedTiles).toHaveCount(0)
+  await expect(tile(page, spring)).toHaveAttribute('aria-pressed', 'false')
+
+  await tile(page, plum).click()
+  await tile(page, spring).click()
+  await tile(page, summer).click()
+  await expect(status).toHaveText('Matched Summer season.')
+  await expect(mismatchedTiles).toHaveCount(0)
+  await expect(tile(page, spring)).toHaveCount(0)
+  await expect(tile(page, summer)).toHaveCount(0)
+
+  await tile(page, plum).click()
+  await tile(page, orchid).click()
+  await expect(page.getByRole('dialog', { name: 'Board cleared!' })).toBeVisible()
+})
+
 test('brings a distant hinted match into view on a zoomed board', { tag: '@touch' }, async ({ page }) => {
   const first = tileAt(0, 5)
   const second = tileAt(22, 5)

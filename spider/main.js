@@ -1,6 +1,6 @@
 import { cardName, createCard } from '../shared/card-art.js'
 import { boardKeys, button, gameShell, node, storage } from '../shared/classic-game.js'
-import { dealRow, faceId, getHint, makeDeal, move, packedStart, places, runAt, validDeal } from './engine.js'
+import { canDealRow, dealRow, faceId, getHintAdvice, makeDeal, move, packedStart, places, runAt, validDeal } from './engine.js'
 
 const store = storage('spider')
 const saved = store.read()
@@ -46,13 +46,16 @@ const movesText = node('span')
 const setsText = node('span')
 shell.meter.append(modeText, movesText, setsText)
 const stockButton = button('Deal a row', deal, 'game-control')
+const stockReason = node('p', 'stock-reason', 'Fill the empty columns to deal another row.')
+stockReason.id = 'stock-reason'
+stockReason.setAttribute('aria-live', 'polite')
 const zoomButton = button('Larger cards', () => {
   big = !big
   renderZoom()
   save()
 }, 'game-control')
 const stockControls = node('div', 'stock-controls')
-stockControls.append(stockButton, zoomButton)
+stockControls.append(stockButton, zoomButton, stockReason)
 shell.board.append(stockControls, scroll)
 const painted = []
 let paintedMode
@@ -153,7 +156,10 @@ function render(message, preferred) {
   movesText.textContent = `Moves ${history.length}`
   setsText.textContent = `Runs ${state.finished.length} / 8`
   stockButton.textContent = state.stock.length ? `Deal row · ${state.stock.length / 10} left` : 'Stock empty'
-  stockButton.disabled = !state.stock.length
+  stockButton.disabled = !canDealRow(state)
+  stockReason.hidden = !state.stock.length || !stockButton.disabled
+  if (stockReason.hidden) stockButton.removeAttribute('aria-describedby')
+  else stockButton.setAttribute('aria-describedby', stockReason.id)
   undoButton.disabled = !history.length
   hintButton.disabled = state.finished.length === 8
   if (message) shell.announce(message)
@@ -210,7 +216,6 @@ function commit(next, message, focusId) {
 function deal() {
   const next = dealRow(state)
   if (next) commit(next, 'Dealt a card to every column.')
-  else shell.announce('Fill the empty columns before dealing a new row.')
 }
 
 function undo() {
@@ -223,7 +228,8 @@ function undo() {
 
 function showHint() {
   selection = null
-  hint = getHint(state, history.at(-1))
+  const advice = getHintAdvice(state, history.at(-1))
+  hint = advice.move ?? null
   marks()
   if (hint) {
     const { from, depth, to } = hint
@@ -233,8 +239,9 @@ function showHint() {
     pileButtons[from][depth - hidden].scrollIntoView({ block: 'nearest', inline: 'nearest' })
     shell.announce(`Try moving the ${piece} from column ${from + 1} to column ${to + 1}.`)
   }
-  else if (state.stock.length && state.columns.every(({ cards }) => cards.length)) shell.announce('Try dealing another row.')
-  else shell.announce('No forward move found. Try undoing a move.')
+  else if (advice.kind === 'deal') shell.announce('Try dealing another row.')
+  else if (advice.kind === 'dead-end') shell.announce('No way to uncover a card, complete a run, or deal another row from here. Try undoing a move.')
+  else shell.announce('No clear progress found. Try undoing a move.')
 }
 
 function moveTo(to) {

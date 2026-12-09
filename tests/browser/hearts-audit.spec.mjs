@@ -29,6 +29,18 @@ function openingHand() {
   return state
 }
 
+function firstTrick() {
+  let state = playCard(openingHand(), 1)
+  while (state.phase === 'play') state = playCard(state, computerCard(state))
+  return state
+}
+
+async function openTrickReview(page) {
+  await page.getByText('More', { exact: true }).click()
+  await page.getByRole('button', { name: 'Trick review' }).click()
+  return page.getByRole('dialog', { name: 'Trick review' })
+}
+
 test('keeps the hand cards and returns keyboard focus after computer turns', async ({ page }) => {
   await page.clock.install()
   await page.addInitScript(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key, state: openingHand() })
@@ -48,9 +60,7 @@ test('keeps the hand cards and returns keyboard focus after computer turns', asy
 
 test('leaves a trick on the table while instructions are open', async ({ page }) => {
   await page.clock.install()
-  let state = playCard(openingHand(), 1)
-  while (state.phase === 'play') state = playCard(state, computerCard(state))
-  await page.addInitScript(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key, state })
+  await page.addInitScript(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key, state: firstTrick() })
   await page.goto(path)
   await page.locator('summary').click()
   await page.getByRole('button', { name: 'How to play' }).click()
@@ -59,4 +69,54 @@ test('leaves a trick on the table while instructions are open', async ({ page })
   await page.getByRole('button', { name: 'Done' }).click()
   await page.clock.runFor(1200)
   await expect(page.locator('.hearts-trick [role="img"]')).toHaveCount(0)
+})
+
+test('keeps all cards visible longer when Slower review is selected', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key, state: firstTrick() })
+  await page.goto(path)
+  const review = await openTrickReview(page)
+  await expect(review.getByRole('radio', { name: 'Normal' })).toBeChecked()
+  await review.getByRole('radio', { name: 'Slower' }).check()
+  await review.getByRole('button', { name: 'Save' }).click()
+
+  const cards = page.getByRole('group', { name: 'Current trick' }).getByRole('img')
+  await page.clock.runFor(2000)
+  await expect(cards).toHaveCount(4)
+  await expect(page.getByRole('status')).toHaveText('You took the trick.')
+  await page.clock.runFor(1200)
+  await expect(cards).toHaveCount(0)
+})
+
+test('keeps a Manual review through reload and advances with Continue', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(({ key, state }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(state))
+  }, { key, state: openingHand() })
+  await page.goto(path)
+  const review = await openTrickReview(page)
+  await review.getByRole('radio', { name: 'Manual' }).check()
+  await review.getByRole('button', { name: 'Save' }).click()
+
+  await page.getByRole('button', { name: 'Two of clubs' }).focus()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(3500)
+  const next = page.getByRole('button', { name: 'Continue' })
+  const cards = page.getByRole('group', { name: 'Current trick' }).getByRole('img')
+  await expect(next).toBeFocused()
+  await expect(cards).toHaveCount(4)
+  await expect(page.getByRole('status')).toHaveText('You took the trick.')
+  await page.reload()
+  await page.clock.runFor(5000)
+  await expect(cards).toHaveCount(4)
+  await expect(page.getByRole('status')).toHaveText('You took the trick.')
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await expect(cards).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Three of clubs' })).toBeFocused()
+
+  await page.getByRole('button', { name: 'New game' }).click()
+  await page.getByRole('button', { name: 'Start match' }).click()
+  await openTrickReview(page)
+  await expect(review.getByRole('radio', { name: 'Manual' })).toBeChecked()
 })

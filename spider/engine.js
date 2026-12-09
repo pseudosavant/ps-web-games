@@ -36,6 +36,10 @@ function joins(card, above, mode) {
   return rank(card) + 1 === rank(above) && suit(card, mode) === suit(above, mode)
 }
 
+function canStack(card, top) {
+  return top === undefined || rank(card) + 1 === rank(top)
+}
+
 function isRun(cards, mode) {
   return cards.length > 0 && cards.every((card, index) => index === 0 || joins(card, cards[index - 1], mode))
 }
@@ -55,7 +59,7 @@ export function runAt(board, column, depth) {
 export function places(board, column, depth) {
   const run = runAt(board, column, depth)
   return run.length ? board.columns.flatMap(({ cards }, index) =>
-    index !== column && (!cards.length || rank(cards.at(-1)) === rank(run[0]) + 1) ? [index] : []) : []
+    index !== column && canStack(run[0], cards.at(-1)) ? [index] : []) : []
 }
 
 function collect(board) {
@@ -72,53 +76,112 @@ function collect(board) {
   return { ...board, columns, finished }
 }
 
-export function move(board, from, depth, to) {
-  if (!places(board, from, depth).includes(to)) return null
-  const columns = board.columns.slice()
+function movedColumns(columns, from, depth, to) {
+  columns = columns.slice()
   const source = columns[from]
   columns[from] = { cards: source.cards.slice(0, depth), hidden: Math.min(source.hidden, Math.max(0, depth - 1)) }
   columns[to] = { ...columns[to], cards: [...columns[to].cards, ...source.cards.slice(depth)] }
-  return collect({ ...board, columns })
+  return columns
+}
+
+export function move(board, from, depth, to) {
+  if (!places(board, from, depth).includes(to)) return null
+  return collect({ ...board, columns: movedColumns(board.columns, from, depth, to) })
+}
+
+export function canDealRow({ stock, columns }) {
+  return stock.length >= cols && columns.every(({ cards }) => cards.length > 0)
 }
 
 export function dealRow(board) {
-  if (!board.stock.length || board.columns.some(({ cards }) => !cards.length)) return null
+  if (!canDealRow(board)) return null
   const columns = board.columns.map(({ cards, hidden }, index) => ({ cards: [...cards, board.stock[index]], hidden }))
   return collect({ ...board, columns, stock: board.stock.slice(cols) })
 }
 
-export function getHint(board, previous) {
+function* hintMoves(board) {
   const starts = board.columns.map(pile => packedStart(pile, board.mode))
-  // A move can reverse the last action only when it did not draw or clear cards.
-  const comparable = previous && previous.stock.length === board.stock.length && previous.finished.length === board.finished.length
-  const returnFrom = comparable ? board.columns.findIndex(({ cards }, index) => cards.length > previous.columns[index].cards.length) : -1
-  const returnTo = comparable ? board.columns.findIndex(({ cards }, index) => cards.length < previous.columns[index].cards.length) : -1
-  const returnDepth = returnFrom === -1 ? -1 : previous.columns[returnFrom].cards.length
-  const canDeal = board.stock.length && board.columns.every(({ cards }) => cards.length)
-  let best = null
-  let score = -Infinity
-  board.columns.forEach(({ cards, hidden }, from) => {
+  for (const [from, { cards, hidden }] of board.columns.entries()) {
     for (let depth = starts[from]; depth < cards.length; depth += 1) {
       const card = cards[depth]
       for (const [to, destination] of board.columns.entries()) {
         if (to === from) continue
         const top = destination.cards.at(-1)
-        if (top !== undefined && rank(card) + 1 !== rank(top)) continue
+        if (!canStack(card, top)) continue
+        // Moving an entire column to an empty space only swaps column positions.
         if (top === undefined && depth === 0) continue
-        if (from === returnFrom && to === returnTo && depth === returnDepth) continue
         const sameSuit = top !== undefined && joins(card, top, board.mode)
         const finishes = sameSuit && destination.cards.length - starts[to] + cards.length - depth === ranks
+        const reveals = depth === hidden && hidden > 0
         const breaksSuit = depth > hidden && joins(card, cards[depth - 1], board.mode)
-        const candidate = Number(sameSuit) * 4 + Number(depth === hidden && hidden > 0) * 5 + Number(depth === 0) * 3 - Number(breaksSuit) * 3
-        const priority = candidate + Number(finishes) * 16
-        if (priority > score) {
-          score = priority
-          best = { from, depth, to }
-        }
+        const priority = Number(sameSuit) * 4 + Number(reveals) * 5 + Number(depth === 0) * 3 -
+          Number(breaksSuit) * 3 + Number(finishes) * 16
+        yield { move: { from, depth, to }, progress: reveals || finishes, priority }
       }
     }
-  })
-  return score < 0 && canDeal ? null : best
+  }
+}
+
+function rankedMoves(board, previous) {
+  // A move can reverse the last action only when it did not draw or clear cards.
+  const comparable = previous && previous.stock.length === board.stock.length && previous.finished.length === board.finished.length
+  const from = comparable ? board.columns.findIndex(({ cards }, index) => cards.length > previous.columns[index].cards.length) : -1
+  const to = comparable ? board.columns.findIndex(({ cards }, index) => cards.length < previous.columns[index].cards.length) : -1
+  const depth = from === -1 ? -1 : previous.columns[from].cards.length
+  return [...hintMoves(board)].map(candidate => ({
+    ...candidate, reverses: candidate.move.from === from && candidate.move.depth === depth && candidate.move.to === to,
+  })).sort((a, b) => Number(a.reverses) - Number(b.reverses) || b.priority - a.priority)
+}
+
+const maxHintPositions = 640
+const maxHintMoves = 6500
+const hintBudgetMs = 24
+
+function findProgress(board, initialMoves) {
+  // Covered card identities and stock order cannot affect moves before the next reveal, clear or deal.
+  const signatures = new WeakMap()
+  const key = columns => columns.map(pile => {
+    if (!signatures.has(pile)) {
+      const exposed = pile.cards.slice(pile.hidden).map(card => faceId(card, board.mode)).join('.')
+      signatures.set(pile, `${pile.hidden}:${exposed}`)
+    }
+    return signatures.get(pile)
+  }).sort().join(',')
+  const visited = new Set([key(board.columns)])
+  const queue = [{ columns: board.columns, first: null }]
+  const deadline = performance.now() + hintBudgetMs
+  let checkedMoves = 0
+  for (const { columns, first } of queue) {
+    const choices = first ? hintMoves({ columns, mode: board.mode }) : initialMoves
+    for (const candidate of choices) {
+      const { from, depth, to } = candidate.move
+      const suggestion = first ?? candidate.move
+      if (candidate.progress) return { kind: 'move', move: suggestion }
+      if (checkedMoves >= maxHintMoves || (checkedMoves % 32 === 0 && performance.now() >= deadline)) return { kind: 'limited' }
+      checkedMoves += 1
+      const next = movedColumns(columns, from, depth, to)
+      if (canDealRow({ columns: next, stock: board.stock })) return { kind: 'move', move: suggestion }
+      const signature = key(next)
+      if (visited.has(signature)) continue
+      if (queue.length >= maxHintPositions) return { kind: 'limited' }
+      visited.add(signature)
+      queue.push({ columns: next, first: suggestion })
+    }
+  }
+  return { kind: 'dead-end' }
+}
+
+export function getHintAdvice(board, previous) {
+  const choices = rankedMoves(board, previous)
+  const progress = choices.find(candidate => candidate.progress)
+  if (progress) return { kind: 'move', move: progress.move }
+  const preferred = choices.find(candidate => !candidate.reverses)
+  if (canDealRow(board)) {
+    return preferred?.priority >= 0 ? { kind: 'move', move: preferred.move } : { kind: 'deal' }
+  }
+  const advice = findProgress(board, choices)
+  if (advice.kind === 'limited' && preferred) return { kind: 'move', move: preferred.move }
+  return advice
 }
 
 export function validDeal(board) {

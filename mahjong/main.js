@@ -10,6 +10,7 @@ let codes = restored?.codes ?? newBoard(layout).codes
 let history = Array.isArray(restored?.history) && restored.history.every(item => validBoard(layout, item)) ? restored.history : []
 let selected = null
 let hint = []
+let mismatch = []
 let zoomed = Boolean(saved?.zoomed)
 let available = []
 let pairs = []
@@ -57,6 +58,7 @@ function highlight() {
   for (const tile of available) {
     const id = Number(tile.dataset.tile)
     tile.classList.toggle('hint', hint.includes(id))
+    tile.classList.toggle('mismatch', mismatch.includes(id))
     const pressed = String(selected === id)
     if (tile.getAttribute('aria-pressed') !== pressed) tile.setAttribute('aria-pressed', pressed)
   }
@@ -126,7 +128,7 @@ function drawTiles(slots) {
       tile.disabled = !free
       if (!free) {
         tile.removeAttribute('aria-pressed')
-        tile.classList.remove('hint')
+        tile.classList.remove('hint', 'mismatch')
       }
     }
     if (tile.parentElement !== tiles) tiles.insertBefore(tile, next)
@@ -137,6 +139,7 @@ function drawTiles(slots) {
 }
 
 function render(message, focusTiles = false) {
+  mismatch = []
   const previous = renderedLayout === layout ? keys.current()?.dataset.tile : undefined
   const hasFocus = focusTiles || tiles.contains(document.activeElement)
   const { slots, label } = layouts[layout]
@@ -211,6 +214,7 @@ function shuffle() {
 function showHint() {
   if (!pairs.length) return
   selected = null
+  mismatch = []
   const view = viewport.getBoundingClientRect()
   const bounds = new Map(available.map(tile => [Number(tile.dataset.tile), tile.getBoundingClientRect()]))
   hint = pairs.find(pair => pair.every(index => {
@@ -236,7 +240,8 @@ tiles.addEventListener('click', event => {
   const tile = event.target.closest('[data-tile]')
   if (!tile || tile.disabled) return
   const index = Number(tile.dataset.tile)
-  const next = selected === null ? null : removePair(layout, codes, selected, index)
+  const previous = selected
+  const next = previous === null ? null : removePair(layout, codes, previous, index)
   if (next) {
     const matched = tileName(codes[index])
     const cleared = next.every(code => code < 0)
@@ -246,8 +251,10 @@ tiles.addEventListener('click', event => {
     ])
     else if (event.detail === 0) keys.current()?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   } else {
+    const noMatch = previous !== null && previous !== index
     const partner = hint.includes(index) ? hint.find(id => id !== index) : undefined
-    selected = selected === index ? null : index
+    mismatch = noMatch ? [previous, index] : []
+    selected = previous === index ? null : index
     hint = selected !== null && partner !== undefined ? [partner] : []
     highlight()
     if (hint.length) {
@@ -255,16 +262,23 @@ tiles.addEventListener('click', event => {
       if (event.detail === 0) keys.focus(match, true)
       match.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
-    shell.announce(selected === null ? 'Selection cleared.' : `Selected ${tileName(codes[index])}. Choose a match.`)
+    if (selected === null) shell.announce('Selection cleared.')
+    else {
+      const name = tileName(codes[index])
+      shell.announce(noMatch ? `No match. Selected ${name}.` : `Selected ${name}. Choose a match.`)
+    }
   }
 })
 document.addEventListener('keydown', event => {
   if (shell.dialog.open || event.defaultPrevented) return
   const key = event.key.toLowerCase()
   if (key === 'escape') {
+    if (selected === null && !hint.length) return
     selected = null
     hint = []
+    mismatch = []
     highlight()
+    shell.announce('Selection cleared.')
   } else if (key === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
     event.preventDefault()
     undo()
