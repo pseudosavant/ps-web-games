@@ -21,9 +21,9 @@ main, footer {
   margin-inline: auto;
 }
 
-.intro { padding-block: clamp(2.75rem, 9vw, 6.5rem) clamp(2rem, 6vw, 3.75rem); }
+.intro { padding-block: clamp(1.35rem, 3.5vw, 3rem) clamp(1.15rem, 2.4vw, 1.8rem); }
 
-.site-link, footer a {
+footer a {
   color: var(--accent);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.28em;
@@ -32,9 +32,10 @@ main, footer {
 h1, h2 { font: normal 1.05em Georgia, serif; }
 
 h1 {
-  margin: 0.8rem 0;
-  font-size: clamp(3rem, 8vw, 6.75rem);
+  margin: 0 0 0.55rem;
+  font-size: clamp(2.6rem, 6.3vw, 5.25rem);
   letter-spacing: -0.055em;
+  line-height: 1.05;
 }
 
 p { margin: 0; color: var(--muted); }
