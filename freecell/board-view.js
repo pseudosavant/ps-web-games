@@ -1,0 +1,524 @@
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+const SUITS = [
+  {
+    name: 'clubs', ink: '#203832',
+    path: 'M12 2a4.55 4.55 0 0 1 4.1 6.52 4.65 4.65 0 1 1-2.48 7.16c.25 2.2.96 4.28 2.55 6.32H7.83c1.59-2.04 2.3-4.12 2.55-6.32A4.65 4.65 0 1 1 7.9 8.52 4.55 4.55 0 0 1 12 2Z',
+  },
+  {
+    name: 'diamonds', ink: '#a12f40',
+    path: 'M12 1.25c2.82 4.18 6.05 7.75 10 10.75-3.95 3-7.18 6.57-10 10.75C9.18 18.57 5.95 15 2 12 5.95 9 9.18 5.43 12 1.25Z',
+  },
+  {
+    name: 'hearts', ink: '#a12f40',
+    path: 'M12 21.4C9.48 18.73 2 13.08 2 8.12a5.48 5.48 0 0 1 10-2.85 5.48 5.48 0 0 1 10 2.85c0 4.96-7.48 10.61-10 13.28Z',
+  },
+  {
+    name: 'spades', ink: '#203832',
+    path: 'M12 1.8c2.82 3.4 10 8.17 10 13.03a4.83 4.83 0 0 1-8.38 3.25c.34 1.43 1.1 2.78 2.38 4.12H8a8.88 8.88 0 0 0 2.38-4.12A4.83 4.83 0 0 1 2 14.83C2 9.97 9.18 5.2 12 1.8Z',
+  },
+]
+
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
+const RANK_NAMES = [
+  'Ace', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Jack', 'Queen', 'King',
+]
+
+const PIPS = {
+  2: [[42, 35], [42, 80]],
+  3: [[42, 33], [42, 58], [42, 82]],
+  4: [[28, 34], [56, 34], [28, 81], [56, 81]],
+  5: [[28, 34], [56, 34], [42, 58], [28, 81], [56, 81]],
+  6: [[28, 34], [56, 34], [28, 58], [56, 58], [28, 81], [56, 81]],
+  7: [[28, 34], [56, 34], [42, 46], [28, 58], [56, 58], [28, 81], [56, 81]],
+  8: [[28, 34], [56, 34], [42, 46], [28, 58], [56, 58], [42, 69], [28, 81], [56, 81]],
+  9: [[28, 30], [56, 30], [28, 48], [56, 48], [42, 58], [28, 67], [56, 67], [28, 85], [56, 85]],
+  10: [[28, 30], [56, 30], [42, 39], [28, 48], [56, 48], [28, 67], [56, 67], [42, 76], [28, 85], [56, 85]],
+}
+
+const CROWNS = {
+  J: 'M30 51v-5l5-7 13-4 7 7-1 8H30Zm4-8 9 1 4-6',
+  Q: 'M29 51 28 39l8 5 6-10 6 10 8-5-1 12H29Z',
+  K: 'M29 51 27 38l9 5 6-10 6 10 9-5-2 13H29Zm4-4h18',
+}
+
+const STATE_CLASSES = ['is-selected', 'is-target', 'is-hint-source', 'is-hint-target']
+
+function cardParts(id) {
+  const rankIndex = id % 13
+  return { rank: RANKS[rankIndex], value: rankIndex + 1, suit: SUITS[Math.floor(id / 13)] }
+}
+
+function cardName(id) {
+  const { value, suit } = cardParts(id)
+  return `${RANK_NAMES[value - 1]} of ${suit.name}`
+}
+
+function svgNode(name, attributes = {}, children = []) {
+  const element = document.createElementNS(SVG_NS, name)
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value)
+  element.append(...children)
+  return element
+}
+
+function suitArt(suit, x, y, size, ink = suit.ink) {
+  return svgNode('svg', { x, y, width: size, height: size, viewBox: '0 0 24 24' }, [
+    svgNode('path', { d: suit.path, fill: ink }),
+  ])
+}
+
+function cardIndex(rank, suit, isLarge) {
+  const rankLabel = svgNode('text', {
+    x: 6.5, y: 19.5, fill: suit.ink,
+    'font-family': 'Arial, sans-serif', 'font-size': isLarge ? 23.5 : 19.8,
+    'font-weight': 700, 'letter-spacing': rank === '10' ? '-1.5' : '-.55',
+  }, [rank])
+  const suitX = rank === '10' ? (isLarge ? 33 : 30) : (isLarge ? 26 : 23)
+  const suitSize = isLarge ? 15.5 : 12.8
+  const index = svgNode('g', { class: isLarge ? 'card-index-large' : 'card-index-classic' }, [
+    rankLabel, suitArt(suit, suitX, 19.9 - suitSize, suitSize),
+  ])
+  const reversed = index.cloneNode(true)
+  reversed.setAttribute('transform', 'rotate(180 42 57.75)')
+  return [index, reversed]
+}
+
+function ornament(suit) {
+  return svgNode('g', {}, [
+    svgNode('path', {
+      d: 'M42 32c6.1 9.2 17.8 10.6 17.8 25.75S48.1 74.3 42 83.5c-6.1-9.2-17.8-10.6-17.8-25.75S35.9 41.2 42 32Z',
+      fill: '#edddbf', stroke: '#b28d61', 'stroke-width': '.65',
+    }),
+    svgNode('path', { d: 'M18 57.75h3m42 0h3M42 27.75v2m0 56v2', stroke: '#b28d61', 'stroke-width': '.8' }),
+    suitArt(suit, 29, 44.75, 26),
+  ])
+}
+
+function royalPortrait(rank, suit) {
+  const dark = '#453528'
+  const shirt = suit.ink === '#a12f40' ? '#a7444a' : '#376056'
+  return svgNode('g', { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, [
+    svgNode('path', {
+      d: 'M19 39Q42 31 65 39v26c0 12-8 21-23 26-15-5-23-14-23-26Z',
+      fill: '#eedec2', stroke: '#b28d61', 'stroke-width': '.9',
+    }),
+    svgNode('path', {
+      d: 'M23 75c4-8 10-7 15-10h8c5 3 11 2 15 10-4 7-11 11-19 14-8-3-15-7-19-14Z',
+      fill: shirt, stroke: dark, 'stroke-width': '.85',
+    }),
+    svgNode('path', {
+      d: 'M38 64v6l4 4 4-4v-6M33 50h18v7c0 6-4 11-9 14-5-3-9-8-9-14Z',
+      fill: '#f2d1a4', stroke: dark, 'stroke-width': '.85',
+    }),
+    svgNode('path', { d: 'M37 56h1.6m6.8 0H47m-6 6h2', fill: 'none', stroke: dark, 'stroke-width': '1.05' }),
+    svgNode('path', { d: CROWNS[rank], fill: '#cca363', stroke: dark, 'stroke-width': '1' }),
+    svgNode('path', { d: 'M28 73l14 10 14-10M27 77l15 10 15-10', fill: 'none', stroke: '#f4ddae', 'stroke-width': '.8' }),
+    suitArt(suit, 38.5, 74.1, 7, '#f4ddae'),
+  ])
+}
+
+function createCard(id) {
+  const { rank, value, suit } = cardParts(id)
+  const artwork = value === 1 ? [ornament(suit)] : PIPS[value]?.map(([x, y]) => {
+    const pip = suitArt(suit, x - 5.8, y - 5.8, 11.6)
+    if (y > 58) pip.setAttribute('transform', `rotate(180 ${x} ${y})`)
+    return pip
+  }) ?? [royalPortrait(rank, suit)]
+
+  return svgNode('svg', { class: 'card-face', viewBox: '0 0 84 115.5', 'aria-hidden': 'true', focusable: 'false' }, [
+    svgNode('rect', { width: 84, height: 115.5, fill: '#fbf5e7' }),
+    svgNode('rect', { x: 1.7, y: 1.7, width: 80.6, height: 112.1, rx: 4.5, fill: 'none', stroke: '#d0b28e', 'stroke-width': '.65' }),
+    svgNode('g', { class: 'card-art-classic' }, artwork),
+    svgNode('g', { class: 'card-art-large' }, [suitArt(suit, 23, 38.75, 38)]),
+    ...cardIndex(rank, suit, false),
+    ...cardIndex(rank, suit, true),
+  ])
+}
+
+function createEmptySlot(zone, index) {
+  const marks = zone === 'foundation' ? [suitArt(SUITS[index], 27, 42.75, 30, 'currentColor')] : [
+    svgNode('path', {
+      d: 'M42 53v9.5m-4.75-4.75h9.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.2',
+    }),
+  ]
+  return svgNode('svg', { class: 'slot-art', viewBox: '0 0 84 115.5', 'aria-hidden': 'true', focusable: 'false' }, marks)
+}
+
+function assignLocation(element, zone, index, count = 0) {
+  Object.assign(element.dataset, { zone, index, count })
+}
+
+function locationOf(element) {
+  return { zone: element.dataset.zone, index: Number(element.dataset.index) }
+}
+
+function sameLocation(first, second) {
+  return first?.zone === second?.zone && first?.index === second?.index
+}
+
+function makeButton(zone, index, extraClass = '') {
+  const button = document.createElement('button')
+  button.className = `board-button ${extraClass}`.trim()
+  button.type = 'button'
+  button.tabIndex = -1
+  assignLocation(button, zone, index)
+  return button
+}
+
+function makeLabel(text, extraClass = '') {
+  const heading = document.createElement('p')
+  heading.className = `zone-label ${extraClass}`.trim()
+  heading.textContent = text
+  return heading
+}
+
+function makeSlot(zone, index) {
+  const button = makeButton(zone, index)
+  return { button, emptyFace: createEmptySlot(zone, index), id: undefined }
+}
+
+function setSlot(slot, id) {
+  if (slot.id === id) return
+  const { button } = slot
+  const { zone, index } = locationOf(button)
+  slot.id = id
+  button.classList.toggle('empty', id === null)
+  button.classList.toggle('filled', id !== null)
+  if (id === null) delete button.dataset.cardId
+  else button.dataset.cardId = id
+  button.dataset.count = zone === 'cell' && id !== null ? 1 : 0
+  const detail = id === null ? 'empty' : cardName(id)
+  const name = zone === 'cell' ? `Free cell ${index + 1}` : `${SUITS[index].name} foundation`
+  button.setAttribute('aria-label', `${name}, ${detail}`)
+  button.replaceChildren(id === null ? slot.emptyFace : createCard(id))
+}
+
+function makeColumn(index) {
+  const container = document.createElement('div')
+  container.className = 'column'
+  container.setAttribute('role', 'group')
+  container.setAttribute('aria-label', `Column ${index + 1}`)
+  assignLocation(container, 'column', index)
+
+  const empty = makeButton('column', index, 'column-slot empty')
+  empty.setAttribute('aria-label', `Column ${index + 1}, empty`)
+  return { container, empty, cards: [], signature: null }
+}
+
+function makeColumnCard(id) {
+  const button = makeButton('column', 0, 'column-card filled')
+  button.dataset.cardId = id
+  button.append(createCard(id))
+  return button
+}
+
+function setColumn(column, ids, index, cardButtons) {
+  const signature = ids.join(',')
+  if (column.signature === signature) return
+  column.signature = signature
+  column.container.style.setProperty('--length', Math.max(1, ids.length))
+  column.cards = ids.map((id, depth) => {
+    if (!cardButtons.has(id)) cardButtons.set(id, makeColumnCard(id))
+    const button = cardButtons.get(id)
+    const count = ids.length - depth
+    assignLocation(button, 'column', index, count)
+    button.setAttribute('aria-label', `${cardName(id)}, column ${index + 1}${count === 1 ? '' : `, ${count} cards from the bottom`}`)
+    button.style.setProperty('--depth', depth)
+    return button
+  })
+  column.container.replaceChildren(...(column.cards.length ? column.cards : [column.empty]))
+}
+
+function currentBounds(cards) {
+  return new Map([...cards].map(([id, button]) => [id, button.getBoundingClientRect()]))
+}
+
+function visibleCards(root) {
+  return new Map([...root.querySelectorAll('[data-card-id]')].map(button => [Number(button.dataset.cardId), button]))
+}
+
+function animateMoves(cards, before) {
+  for (const [id, button] of cards) {
+    const start = before.get(id)
+    if (!start || typeof button.animate !== 'function') continue
+    const end = button.getBoundingClientRect()
+    const x = start.left - end.left
+    const y = start.top - end.top
+    if (Math.abs(x) < 1 && Math.abs(y) < 1) continue
+    button.animate([
+      { transform: `translate(${x}px, ${y}px)`, zIndex: 3 },
+      { transform: 'translate(0, 0)', zIndex: 3 },
+    ], { duration: 170, easing: 'cubic-bezier(.19,.74,.32,1)' })
+  }
+}
+
+export function createBoardView(root, { activate, drop, cancel, quickMove }) {
+  const layout = document.createElement('div')
+  layout.className = 'board-layout'
+  const top = document.createElement('div')
+  top.className = 'table-top'
+  const slots = document.createElement('div')
+  slots.className = 'slot-row'
+  const cells = SUITS.map((_, index) => makeSlot('cell', index))
+  const foundations = SUITS.map((_, index) => makeSlot('foundation', index))
+  const topButtons = [...cells, ...foundations].map(slot => slot.button)
+  slots.append(...topButtons)
+  top.append(makeLabel('Free cells'), makeLabel('Foundations', 'foundation-label'), slots)
+
+  const tableau = document.createElement('div')
+  tableau.className = 'table-columns'
+  const columns = Array.from({ length: 8 }, (_, index) => makeColumn(index))
+  tableau.append(...columns.map(column => column.container))
+  layout.append(top, tableau)
+  root.replaceChildren(layout)
+
+  const cardButtons = new Map()
+  const marked = new Set()
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  let signature
+  let selectedLocation
+  let tabStop = topButtons[0]
+  let drag
+  let scrollFrame
+  let skipPointerClick = false
+  tabStop.tabIndex = 0
+
+  function setTabStop(button, focus = false) {
+    if (tabStop !== button) {
+      tabStop.tabIndex = -1
+      tabStop = button
+      tabStop.tabIndex = 0
+    }
+    if (focus) tabStop.focus({ preventScroll: false })
+  }
+
+  function elementAt(location, destination = false) {
+    if (!location) return null
+    if (location.zone === 'cell') return cells[location.index]?.button
+    if (location.zone === 'foundation') return foundations[location.index]?.button
+    const column = columns[location.index]
+    return destination ? column?.container : (column?.cards.at(-1) ?? column?.empty)
+  }
+
+  function sourceButtons(location, count) {
+    if (location.zone === 'column') return columns[location.index].cards.slice(-count)
+    return [elementAt(location)]
+  }
+
+  function mark(element, className) {
+    if (!element) return
+    element.classList.add(className)
+    marked.add(element)
+  }
+
+  function render({ board, selection, destinations = [], hint, settings }) {
+    document.documentElement.dataset.theme = settings.theme
+    root.dataset.deck = settings.deck
+    selectedLocation = selection?.from
+    const newSignature = JSON.stringify([board.columns, board.cells, board.foundations])
+
+    if (newSignature !== signature) {
+      const shouldAnimate = Boolean(signature && settings.animation && !prefersReducedMotion.matches)
+      const before = shouldAnimate ? currentBounds(visibleCards(root)) : null
+      const active = root.contains(document.activeElement) ? document.activeElement : null
+      const activeLocation = active?.dataset.zone ? locationOf(active) : null
+      const activeCard = active?.dataset.cardId === undefined ? null : Number(active.dataset.cardId)
+
+      board.cells.forEach((id, index) => setSlot(cells[index], id))
+      board.foundations.forEach((rank, index) => setSlot(foundations[index], rank ? index * 13 + rank - 1 : null))
+      board.columns.forEach((ids, index) => setColumn(columns[index], ids, index, cardButtons))
+      signature = newSignature
+
+      const cards = visibleCards(root)
+      if (active && document.activeElement !== active) {
+        const next = cards.get(activeCard) ?? elementAt(activeLocation) ?? topButtons[0]
+        setTabStop(next)
+        next.focus({ preventScroll: true })
+      } else if (!root.contains(tabStop)) {
+        setTabStop(topButtons[0])
+      }
+      if (before) animateMoves(cards, before)
+    }
+
+    for (const element of marked) {
+      element.classList.remove(...STATE_CLASSES)
+      element.removeAttribute('aria-pressed')
+    }
+    marked.clear()
+    if (selection) {
+      const selectionButtons = sourceButtons(selection.from, selection.count)
+      for (const button of selectionButtons) mark(button, 'is-selected')
+      selectionButtons[0]?.setAttribute('aria-pressed', 'true')
+      for (const destination of destinations) mark(elementAt(destination, true), 'is-target')
+    }
+    if (hint) {
+      mark(sourceButtons(hint.from, hint.count)[0], 'is-hint-source')
+      mark(elementAt(hint.to, true), 'is-hint-target')
+    }
+  }
+
+  function targetButton(event) {
+    return event.target.closest('button[data-zone]')
+  }
+
+  root.addEventListener('focusin', event => {
+    const button = targetButton(event)
+    if (button) setTabStop(button)
+  })
+
+  root.addEventListener('click', event => {
+    if (skipPointerClick && event.detail) {
+      skipPointerClick = false
+      return
+    }
+    const button = targetButton(event)
+    if (button) {
+      setTabStop(button)
+      activate(locationOf(button), Number(button.dataset.count))
+      return
+    }
+    const column = event.target.closest('.column')
+    if (column && selectedLocation) activate(locationOf(column), 0)
+  })
+
+  root.addEventListener('dblclick', event => {
+    const button = targetButton(event)
+    const count = Number(button?.dataset.count)
+    if (count) quickMove(locationOf(button), count)
+  })
+
+  function buttonAtDepth(column, depth) {
+    return columns[column].cards[Math.min(depth, columns[column].cards.length - 1)] ?? columns[column].empty
+  }
+
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      if (drag) stopDrag()
+      cancel()
+      return
+    }
+    const button = targetButton(event)
+    if (!button || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const { zone, index } = locationOf(button)
+    const column = (zone === 'foundation' ? 4 : 0) + index
+    const depth = zone === 'column' ? Math.max(0, columns[column].cards.indexOf(button)) : 0
+    let next
+    if (event.key === 'Home') {
+      next = topButtons[column]
+    } else if (event.key === 'End') {
+      next = columns[column].cards.at(-1) ?? columns[column].empty
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const adjacent = Math.min(7, Math.max(0, column + (event.key === 'ArrowLeft' ? -1 : 1)))
+      next = zone === 'column' ? buttonAtDepth(adjacent, depth) : topButtons[adjacent]
+    } else if (event.key === 'ArrowDown') {
+      next = buttonAtDepth(column, zone === 'column' ? depth + 1 : 0)
+    } else {
+      next = depth === 0 ? topButtons[column] : buttonAtDepth(column, depth - 1)
+    }
+    setTabStop(next, true)
+  })
+
+  function markDragTarget() {
+    const underPointer = document.elementFromPoint(drag.x, drag.y)?.closest('[data-zone]')
+    let destination = underPointer && root.contains(underPointer) ? locationOf(underPointer) : null
+    if (sameLocation(drag.from, destination)) destination = null
+    const target = elementAt(destination, true)
+    if (target !== drag.target) {
+      drag.target?.classList.remove('is-drag-over')
+      target?.classList.add('is-drag-over')
+      drag.target = target
+      drag.destination = destination
+    }
+  }
+
+  function frameScroll() {
+    scrollFrame = undefined
+    if (!drag?.preview) return
+    const margin = Math.min(62, window.innerHeight / 6)
+    const speed = drag.y < margin ? (drag.y - margin) / 4 : Math.max(0, drag.y - window.innerHeight + margin) / 4
+    if (Math.abs(speed) < 1) return
+    const top = window.scrollY
+    window.scrollBy(0, speed)
+    markDragTarget()
+    if (window.scrollY !== top) scrollFrame = requestAnimationFrame(frameScroll)
+  }
+
+  function startPreview() {
+    const preview = document.createElement('div')
+    preview.className = 'drag-preview'
+    preview.setAttribute('aria-hidden', 'true')
+    preview.style.setProperty('--drag-width', `${drag.width}px`)
+    drag.buttons.forEach((button, index) => {
+      const face = button.firstElementChild.cloneNode(true)
+      face.style.setProperty('--depth', index)
+      preview.append(face)
+      button.classList.add('is-drag-source')
+    })
+    layout.append(preview)
+    drag.preview = preview
+  }
+
+  function stopDrag() {
+    const finished = drag
+    drag = undefined
+    if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
+    scrollFrame = undefined
+    if (!finished?.preview) return finished
+    finished.preview.remove()
+    finished.target?.classList.remove('is-drag-over')
+    finished.buttons.forEach(button => button.classList.remove('is-drag-source'))
+    if (root.hasPointerCapture(finished.pointer)) root.releasePointerCapture(finished.pointer)
+    return finished
+  }
+
+  root.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || drag) return
+    const button = targetButton(event)
+    const count = Number(button?.dataset.count)
+    if (!count) return
+    const from = locationOf(button)
+    const bounds = button.getBoundingClientRect()
+    drag = {
+      pointer: event.pointerId, from, count, buttons: sourceButtons(from, count),
+      startX: event.clientX, startY: event.clientY, width: bounds.width,
+      offsetX: event.clientX - bounds.left, offsetY: event.clientY - bounds.top,
+    }
+  })
+
+  window.addEventListener('pointermove', event => {
+    if (drag?.pointer !== event.pointerId) return
+    drag.x = event.clientX
+    drag.y = event.clientY
+    if (!drag.preview) {
+      const threshold = event.pointerType === 'mouse' ? 5 : 9
+      if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < threshold) return
+      root.setPointerCapture(event.pointerId)
+      startPreview()
+    }
+    drag.preview.style.transform = `translate(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px)`
+    markDragTarget()
+    if (scrollFrame === undefined) scrollFrame = requestAnimationFrame(frameScroll)
+  })
+
+  window.addEventListener('pointerup', event => {
+    if (drag?.pointer !== event.pointerId) return
+    if (drag.preview) {
+      drag.x = event.clientX
+      drag.y = event.clientY
+      markDragTarget()
+    }
+    const finished = stopDrag()
+    if (!finished.preview) return
+    skipPointerClick = true
+    setTimeout(() => { skipPointerClick = false }, 120)
+    if (finished.destination) drop({ from: finished.from, to: finished.destination, count: finished.count })
+  })
+
+  window.addEventListener('pointercancel', event => {
+    if (drag?.pointer === event.pointerId) stopDrag()
+  })
+  window.addEventListener('blur', stopDrag)
+
+  return { render }
+}

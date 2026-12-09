@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" data-theme="green">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#102c25">
+    <meta name="description" content="Play FreeCell solitaire with numbered deals, hints, and undo.">
+    <title>FreeCell</title>
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="masthead">
+        <div class="heading-group">
+          <a class="home-link" href="../">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M12 5 7 10l5 5"/></svg>
+            All games
+          </a>
+          <h1>FreeCell</h1>
+        </div>
+
+        <div class="toolbar" role="group" aria-label="Game controls">
+          <button class="toolbar-button primary" type="button" data-action="new">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M10 4v12M4 10h12"/></svg>
+            New game
+          </button>
+          <button class="toolbar-button" type="button" data-action="undo">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M8 5 4 9l4 4M4 9h8a4 4 0 0 1 4 4v2"/></svg>
+            Undo
+          </button>
+          <button class="toolbar-button" type="button" data-action="hint">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M7.5 13c0-1.5-2-2-2-5a4.5 4.5 0 0 1 9 0c0 3-2 3.5-2 5M8 13h4m-4 3h4m-3 2h2"/></svg>
+            Hint
+          </button>
+          <details class="game-menu" id="game-menu">
+            <summary class="toolbar-button">
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" stroke="none"><circle cx="4" cy="10" r="1.3"/><circle cx="10" cy="10" r="1.3"/><circle cx="16" cy="10" r="1.3"/></svg>
+              More
+            </summary>
+            <div class="menu-panel">
+              <button type="button" data-action="select-deal">Select deal</button>
+              <button type="button" data-action="restart">Restart deal</button>
+              <button type="button" data-action="share">Share deal</button>
+              <button type="button" data-action="stats">Statistics</button>
+              <button type="button" data-action="settings">Settings</button>
+              <button type="button" data-action="install" hidden>Install app</button>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      <section class="game-table" aria-label="Game table">
+        <div class="table-info">
+          <dl class="game-readouts" aria-label="Deal information">
+            <div><dt>Deal</dt><dd><span id="deal-number">–</span></dd></div>
+            <div><dt>Moves</dt><dd><span id="move-count">0</span></dd></div>
+            <div><dt>Time</dt><dd><span id="elapsed-time">0:00</span></dd></div>
+          </dl>
+          <button class="help-button" type="button" data-action="help">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7"/><path d="M8.1 7.7a2 2 0 1 1 2.9 1.9c-.7.4-1 .9-1 1.65m0 2.1h.01"/></svg>
+            Help
+          </button>
+        </div>
+
+        <div class="table-surface">
+          <p class="visually-hidden" id="board-instructions">Use the arrow keys to navigate the board. Home moves to the top row and End moves to the exposed card. Press Enter or Space to choose a card or a destination. Press Escape to clear the selection.</p>
+          <div class="board" id="board" role="group" aria-label="Cards" aria-describedby="board-instructions"></div>
+        </div>
+
+        <div class="table-footer">
+          <p class="game-status" id="game-status" role="status" aria-live="polite" aria-atomic="true"></p>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="game-dialog" aria-labelledby="dialog-title">
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-content"></div>
+      <div id="dialog-actions"></div>
+    </dialog>
+  </body>
+</html>

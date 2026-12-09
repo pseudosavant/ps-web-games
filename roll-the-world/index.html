@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f4e9">
+  <meta name="description" content="Start small. Roll up a little New York. A playful 3D sandbox in Bryant Park.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'">
+  <title>Roll the World · New York</title>
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.core.js","three/webgpu":"./vendor/three.webgpu.js"}}</script>
+  <script type="module" src="./game.js"></script>
+</head>
+<body>
+  <main id="game-root" aria-label="Roll the World 3D game"></main>
+  <div id="ui" class="ui intro-mode">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Roll the World home">
+        <img src="./icons/icon.svg" alt="" width="40" height="40">
+        <span>roll the world<span class="brand-sub">A LITTLE WORLD OF POSSIBILITIES</span></span>
+      </a>
+      <div class="expedition"><span class="live-dot"></span><span>NEW YORK</span><span class="expedition-divider">/</span><span class="expedition-place">Bryant Park</span></div>
+      <div class="header-actions game-only">
+        <button id="journal-button" class="icon-button" aria-label="Open landmark journal" title="Landmark journal · J"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4V4Zm16 0h-4a3 3 0 0 0-3 3m0 14a4 4 0 0 1 4-2h3V4Z"/></svg></button>
+        <button id="sound-button" class="icon-button" aria-label="Turn sound off" aria-pressed="true" title="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-6 4H2v6h3l6 4V5Z"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg></button>
+        <button id="pause-button" class="icon-button" aria-label="Pause game" title="Pause · Esc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+      </div>
+      <span id="renderer-badge" class="renderer-badge intro-only">A 3D CITY SANDBOX</span>
+    </header>
+
+    <section id="intro" class="intro-panel intro-only" aria-labelledby="intro-title">
+      <div class="eyebrow"><span class="tiny-star">✦</span> SMALL BEGINNINGS. BIG ADVENTURES.</div>
+      <h1 id="intro-title">Roll the<br><span class="world-word">World<span class="title-spark" aria-hidden="true">✳</span></span><span class="title-period">.</span></h1>
+      <p class="intro-description">A coffee cup today.<br>A whole city block tomorrow.</p>
+      <p class="intro-detail">Roll through a real little piece of New York. Pick up what you can. Grow into what you can’t. Take your time.</p>
+      <button id="play-button" class="button button-primary play-button" disabled><span id="play-label">Preparing your world</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+      <div class="intro-meta"><span class="mini-clock" aria-hidden="true">◷</span> No countdown. Just good momentum.</div>
+      <div id="load-status" class="load-status" role="status">Finding a good place to start…</div>
+      <div id="load-progress" class="load-progress" role="progressbar" aria-label="Preparing your world" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="load-progress-bar"></span></div>
+      <button id="loading-webgl-button" class="loading-alternative">Having trouble? Try the other graphics option</button>
+      <div id="intro-controller-status" class="controller-intro" role="status">Press a button on your controller to connect.</div>
+    </section>
+
+    <div id="street-label" class="street-label game-only" hidden></div>
+    <div id="waypoint-hud" class="waypoint-hud game-only" hidden aria-label="Tracked destination"><span id="waypoint-arrow" aria-hidden="true">↑</span><div><strong id="waypoint-label"></strong><span id="waypoint-distance"></span></div><button id="waypoint-clear" aria-label="Stop tracking destination">×</button></div>
+    <div id="focus-hud" class="focus-hud game-only" hidden><span id="focus-status" class="focus-status"></span><strong id="focus-label"></strong><span id="focus-detail"></span></div>
+
+    <aside class="postcard intro-only" aria-label="First destination">
+      <span class="postcard-kicker">YOUR FIRST LITTLE BIG ADVENTURE</span>
+      <div class="postcard-name">Hello,<br>New York<span>↗</span></div>
+      <div class="postcard-bottom"><span>40.7536° N<br>73.9832° W</span><span class="postcard-stamp">01<br><small>BRYANT PARK</small></span></div>
+    </aside>
+
+    <div class="intro-footer intro-only"><span>REAL PLACES. UNREAL POSSIBILITIES.</span><span>MADE FOR A LITTLE EXPLORING <span aria-hidden="true">✦</span></span></div>
+
+    <section class="district-progress game-only" aria-label="District collection progress">
+      <div class="progress-label"><span>Your little New York</span><strong id="completion-value">0%</strong></div>
+      <div class="progress-track"><div id="completion-bar"></div></div>
+      <div class="progress-caption"><span id="collected-value">0 things collected</span><span>THE WHOLE DISTRICT AWAITS</span></div>
+    </section>
+
+    <section class="size-card game-only" aria-label="Ball size and session time">
+      <div class="size-top"><span class="eyebrow">LOOK AT YOU GROW</span><span id="zone-value" class="zone-pill">The café</span></div>
+      <div id="diameter-value" class="diameter-value">12<span>cm</span></div>
+      <div class="size-bottom"><span>ROLLING DIAMETER</span><span class="timer"><span aria-hidden="true">◷</span><span id="elapsed-value">00:00</span></span></div>
+      <div class="next-target"><span id="next-label">A little of everything</span><span id="next-percent">0%</span></div>
+      <div class="next-track"><div id="next-bar"></div></div>
+    </section>
+
+    <div id="controls-hint" class="controls-hint game-only"><span><kbd>W A S D</kbd> move</span><span><kbd>← →</kbd> turn</span><span><kbd>SHIFT</kbd> sprint</span><span class="hint-secondary"><b class="mouse-symbol" aria-hidden="true"></b> drag to look</span><span class="hint-secondary"><kbd>SPACE</kbd> brake</span><button id="help-button" aria-label="Open controls and pause menu">?</button></div>
+
+    <div class="map-controls game-only"><button id="map-button" class="map-button" aria-label="Show neighborhood map" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16"/></svg><span>The neighborhood</span><kbd>M</kbd></button></div>
+    <aside id="map-panel" class="map-panel" hidden aria-label="Neighborhood map"><div class="map-heading"><span>YOUR NEIGHBORHOOD</span><button id="map-close" aria-label="Close map">×</button></div><canvas id="map-canvas" width="300" height="240" aria-label="Overhead view of Bryant Park and surrounding streets"></canvas><div class="map-toolbar"><span id="map-zoom-label">District view</span><button id="map-zoom-out" aria-label="Zoom map out">−</button><button id="map-zoom-in" aria-label="Zoom map in">+</button></div><div class="map-legend"><span><i></i> You are here</span><span>BRYANT PARK, NYC</span></div><div class="collection-heading">LITTLE NEW YORK COLLECTIONS</div><p class="collection-note">Choose a collection to follow its trail.</p><ol id="collection-list" class="collection-list" aria-label="Optional landmark collections"></ol><button id="find-remaining-button" class="panel-action">Find something I can collect <span aria-hidden="true">↗</span></button></aside>
+    <aside id="journal-panel" class="journal-panel" hidden aria-labelledby="journal-title"><div class="map-heading"><span>YOUR NEW YORK FIELD NOTES</span><button id="journal-close" aria-label="Close landmark journal">×</button></div><h2 id="journal-title">Places worth<br>rolling into.</h2><p class="journal-description">Real names. Real heights. A few little discoveries along the way.</p><div id="journal-summary" class="journal-summary">Explore the district to discover landmarks.</div><ol id="journal-list" class="journal-list"></ol></aside>
+    <div id="toast" class="toast" role="status" hidden><div class="toast-star" aria-hidden="true">✦</div><div><strong id="toast-title"></strong><span id="toast-subtitle"></span></div></div>
+    <div class="attribution"><a href="./credits.html" target="_blank" rel="noopener" aria-label="Map sources and licenses. OpenStreetMap contributors and NYC Open Data. Opens in a new tab.">Map © OpenStreetMap contributors · NYC Open Data</a><button id="install-button" hidden>Install game ↗</button></div>
+  </div>
+
+  <dialog id="pause-dialog" class="game-dialog" aria-labelledby="pause-title">
+    <span class="dialog-eyebrow">A LITTLE BREATHER</span>
+    <h2 id="pause-title">The world can wait.</h2>
+    <p>Your sculpture isn’t going anywhere.</p>
+    <button id="resume-button" class="button button-primary">Keep rolling <span aria-hidden="true">↗</span></button>
+    <div class="menu-tabs" role="tablist" aria-label="Pause menu sections"><button id="tab-adventure" role="tab" aria-selected="true" aria-controls="pause-adventure-panel" data-menu-tab="adventure">Adventure</button><button id="tab-settings" role="tab" aria-selected="false" aria-controls="pause-settings-panel" data-menu-tab="settings">Settings</button><button id="tab-controls" role="tab" aria-selected="false" aria-controls="pause-controls-panel" data-menu-tab="controls">Controls</button></div>
+    <div id="pause-adventure-panel" role="tabpanel" aria-labelledby="tab-adventure">
+      <div class="adventure-actions"><button id="recenter-button">Recenter the camera <kbd>C</kbd></button><button id="unstick-button">A little help getting unstuck <kbd>U</kbd></button><button id="menu-map-button">Explore the neighborhood <kbd>M</kbd></button><button id="menu-journal-button">Open landmark journal <kbd>J</kbd></button><button id="menu-find-button">Find something I can collect <span aria-hidden="true">↗</span></button></div>
+      <p id="performance-status" class="performance-status" hidden></p>
+    </div>
+    <div id="pause-settings-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <form id="settings-form" class="settings-form">
+        <fieldset><legend>Display</legend><label class="setting-row"><span>Graphics quality</span><select id="setting-quality" data-setting="quality"><option value="laptop">Laptop · recommended</option><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label class="setting-row"><span>Frame rate target</span><select id="setting-targetFPS" data-setting="targetFPS"><option value="30">30 FPS</option><option value="60">60 FPS</option></select></label><p class="settings-note">Laptop keeps resolution modest and turns off scene shadows. Auto adjusts only after sustained performance measurements.</p></fieldset>
+        <fieldset><legend>Camera and controller</legend><label class="setting-row setting-range"><span>Camera sensitivity <output id="camera-sensitivity-output" for="setting-cameraSensitivity"></output></span><input id="setting-cameraSensitivity" data-setting="cameraSensitivity" type="range" min="0.4" max="2" step="0.1"></label><label class="setting-row setting-range"><span>Stick deadzone <output id="deadzone-output" for="setting-deadzone"></output></span><input id="setting-deadzone" data-setting="deadzone" type="range" min="0.05" max="0.35" step="0.01"></label><label class="setting-check"><input id="setting-invertLook" data-setting="invertLook" type="checkbox"><span>Invert vertical camera look</span></label><label class="setting-check"><input id="setting-haptics" data-setting="haptics" type="checkbox"><span>Controller vibration when supported</span></label></fieldset>
+        <fieldset><legend>Sound and comfort</legend><label class="setting-row setting-range"><span>Sound volume <output id="volume-output" for="setting-volume"></output></span><input id="setting-volume" data-setting="volume" type="range" min="0" max="1" step="0.05"></label><label class="setting-check"><input id="setting-reducedMotion" data-setting="reducedMotion" type="checkbox"><span>Reduce decorative motion</span></label><label class="setting-check"><input id="setting-highContrast" data-setting="highContrast" type="checkbox"><span>High contrast interface and highlights</span></label></fieldset>
+        <fieldset><legend>Keyboard shortcuts</legend><p class="settings-note">Choose an action, then press a key. Escape cancels. Controller shortcuts stay available.</p><div id="binding-list" class="binding-list"></div><p id="binding-status" class="binding-status" role="status"></p><button id="reset-bindings-button" type="button" class="quiet-button">Restore default shortcuts</button></fieldset>
+      </form>
+      <p class="settings-note" id="settings-persistence-note">Settings save on this device as you change them.</p>
+    </div>
+    <div id="pause-controls-panel" role="tabpanel" aria-labelledby="tab-controls" hidden>
+    <section class="controls-section" aria-labelledby="keyboard-controls-title">
+      <h3 id="keyboard-controls-title">Keyboard and mouse</h3>
+      <div id="keyboard-control-grid" class="control-grid"></div>
+    </section>
+    <section class="controls-section" aria-labelledby="controller-controls-title">
+      <h3 id="controller-controls-title">Controller</h3>
+      <p class="controller-status"><strong id="controller-name">Connect a controller</strong><span id="controller-status" role="status">Press a button on your controller to connect.</span></p>
+      <div class="control-grid"><span><kbd>LEFT STICK</kbd> Move / strafe</span><span><kbd>D-PAD</kbd> Move / strafe</span><span><kbd>RIGHT STICK</kbd> Look around</span><span><kbd>RT / L3</kbd> Hold to sprint</span><span><kbd>LT / A / ×</kbd> Hold to brake</span><span><kbd>LB / RB</kbd> Zoom in / out</span><span><kbd>VIEW</kbd> Map</span><span><kbd>MENU</kbd> Pause / resume</span><span><kbd>R3</kbd> Recenter camera</span></div>
+      <p class="controls-note">Xbox names shown. A / × is the bottom face button. L3 and R3 are stick clicks. View / Menu are Select / Start on other controllers. Use the d-pad or left stick to move through menus. Use left and right to adjust settings. A / × selects. B / ○ goes back.</p>
+    </section>
+    </div>
+    <div class="dialog-options"><button id="menu-sound-button" aria-pressed="true">Sound <strong id="sound-state">On</strong></button><button id="restart-button">Start a fresh roll <span aria-hidden="true">↺</span></button></div>
+    <p class="dialog-footnote">A relaxed sandbox. Collect at your own pace.</p>
+  </dialog>
+
+  <dialog id="restart-dialog" class="game-dialog compact-dialog" aria-labelledby="restart-title"><span class="dialog-eyebrow">FRESH START</span><h2 id="restart-title">One more roll?</h2><p>This resets your sculpture, collection, and clock.</p><button id="restart-confirm" class="button button-primary">Start fresh <span aria-hidden="true">↺</span></button><button id="restart-cancel" class="button button-secondary">Keep this adventure</button></dialog>
+
+  <dialog id="error-dialog" class="game-dialog compact-dialog" aria-labelledby="error-title"><span class="dialog-eyebrow">A BUMP IN THE ROAD</span><h2 id="error-title">A little help<br>getting rolling.</h2><p id="error-message"></p><button id="retry-webgl-button" class="button button-primary">Use standard graphics <span aria-hidden="true">↗</span></button><button id="retry-webgpu-button" class="button button-secondary">Try WebGPU graphics</button><button id="reload-button" class="button button-secondary">Reload game <span aria-hidden="true">↺</span></button></dialog>
+</body>
+</html>

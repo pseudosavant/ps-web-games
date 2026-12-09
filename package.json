@@ -1,0 +1,14 @@
+{
+  "name": "ps-web-games",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tests/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:roll": "cd roll-the-world && node --import ./tests/register-three.mjs --test tests/*.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

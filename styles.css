@@ -1,0 +1,106 @@
+:root {
+  color-scheme: dark;
+  font: 100%/1.5 'Segoe UI', system-ui, sans-serif;
+  color: #fbf5e7;
+  background: #0d1e1a;
+  --accent: #efb88a;
+  --muted: #c2d1c7;
+  --outline: #42594f;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  min-height: 100svh;
+  margin: 0;
+  background: radial-gradient(ellipse at 35% 0%, #193e34 0, transparent 55%);
+}
+
+main, footer {
+  width: min(66rem, calc(100% - 2.5rem));
+  margin-inline: auto;
+}
+
+.intro { padding-block: clamp(2.75rem, 9vw, 6.5rem) clamp(2rem, 6vw, 3.75rem); }
+
+.site-link, footer a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.28em;
+}
+
+h1, h2 { font: normal 1.05em Georgia, serif; }
+
+h1 {
+  margin: 0.8rem 0;
+  font-size: clamp(3rem, 8vw, 6.75rem);
+  letter-spacing: -0.055em;
+}
+
+p { margin: 0; color: var(--muted); }
+.intro p { font-size: clamp(1rem, 2vw, 1.24rem); }
+
+.games {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1rem, 3vw, 1.75rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--outline);
+  border-radius: 1.125rem;
+  color: inherit;
+  background: #142922;
+  text-decoration: none;
+}
+
+.game:hover { border-color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+
+.game-art {
+  display: grid;
+  min-height: clamp(9rem, 22vw, 14rem);
+  place-items: center;
+  border-bottom: 1px solid var(--outline);
+}
+
+.game-art img {
+  width: clamp(5.5rem, 15vw, 9rem);
+  height: auto;
+  border-radius: 22%;
+  box-shadow: 0 0.75rem 2.5rem #081b1699;
+}
+
+.freecell-art {
+  background: repeating-linear-gradient(110deg, #fbf5e708 0 1px, transparent 1px 16px), #225847;
+}
+
+.roll-art {
+  background: repeating-linear-gradient(110deg, #fbf5e708 0 1px, transparent 1px 16px), #4b554a;
+}
+
+.game-info { display: flex; flex-direction: column; gap: 0.75rem; padding: clamp(1rem, 4vw, 1.75rem); }
+h2 { margin: 0; font-size: clamp(1.75rem, 4vw, 2.65rem); letter-spacing: -0.035em; }
+.play { margin-top: auto; padding-top: 0.45rem; color: var(--accent); font-size: 0.9rem; font-weight: 650; }
+.play span { margin-inline-start: 0.25em; }
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-block: clamp(2rem, 6vw, 4rem) 2rem;
+  padding-block-start: 1.25rem;
+  border-top: 1px solid var(--outline);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 38rem) {
+  .games { grid-template-columns: 1fr; }
+}

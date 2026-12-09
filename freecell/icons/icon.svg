@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FreeCell playing cards">
+  <defs>
+    <radialGradient id="table" cx="40%" cy="23%" r="83%">
+      <stop stop-color="#285842"/>
+      <stop offset="1" stop-color="#102e23"/>
+    </radialGradient>
+    <linearGradient id="copper" x2="1" y2="1">
+      <stop stop-color="#df9b72"/>
+      <stop offset="1" stop-color="#b66243"/>
+    </linearGradient>
+    <linearGradient id="ivory" x2="1" y2="1">
+      <stop stop-color="#fff6de"/>
+      <stop offset="1" stop-color="#efe0ba"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="url(#table)"/>
+  <rect x="26" y="26" width="460" height="460" rx="82" fill="none" stroke="#c89063" stroke-opacity=".46" stroke-width="2"/>
+  <g id="cards">
+    <g transform="rotate(15 293 254)">
+      <rect x="214" y="148" width="163" height="228" rx="16" fill="#0d281f" opacity=".62"/>
+      <rect x="209" y="142" width="163" height="228" rx="16" fill="url(#copper)" stroke="#f0b58d" stroke-width="2"/>
+      <rect x="219" y="152" width="143" height="208" rx="10" fill="none" stroke="#f9d2aa" stroke-opacity=".67" stroke-width="2"/>
+      <path d="M329 206c8 7 12 13 14 20-9-3-17-10-23-19 4 0 6 0 9-1Z" fill="#f9d2aa" opacity=".52"/>
+    </g>
+    <g transform="rotate(-14 220 263)">
+      <rect x="139" y="152" width="166" height="230" rx="16" fill="#0d281f" opacity=".65"/>
+      <rect x="135" y="145" width="166" height="230" rx="16" fill="url(#ivory)" stroke="#fef4d8" stroke-width="2"/>
+      <path d="M218 202c-17 20-53 42-53 64 0 15 11 25 25 25 10 0 17-4 22-11-1 13-7 24-13 33h38c-6-9-12-20-13-33 5 7 12 11 22 11 14 0 25-10 25-25 0-22-36-44-53-64Z" fill="#163c2e"/>
+    </g>
+  </g>
+</svg>
