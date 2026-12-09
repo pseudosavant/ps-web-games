@@ -1,20 +1,22 @@
 const SVG_NS = 'http://www.w3.org/2000/svg'
+const RED_INK = '#941f35'
+const BLACK_INK = '#172622'
 
 const SUITS = [
   {
-    name: 'clubs', ink: '#203832',
+    name: 'clubs', ink: BLACK_INK,
     path: 'M12 2a4.55 4.55 0 0 1 4.1 6.52 4.65 4.65 0 1 1-2.48 7.16c.25 2.2.96 4.28 2.55 6.32H7.83c1.59-2.04 2.3-4.12 2.55-6.32A4.65 4.65 0 1 1 7.9 8.52 4.55 4.55 0 0 1 12 2Z',
   },
   {
-    name: 'diamonds', ink: '#a12f40',
+    name: 'diamonds', ink: RED_INK,
     path: 'M12 1.25c2.82 4.18 6.05 7.75 10 10.75-3.95 3-7.18 6.57-10 10.75C9.18 18.57 5.95 15 2 12 5.95 9 9.18 5.43 12 1.25Z',
   },
   {
-    name: 'hearts', ink: '#a12f40',
+    name: 'hearts', ink: RED_INK,
     path: 'M12 21.4C9.48 18.73 2 13.08 2 8.12a5.48 5.48 0 0 1 10-2.85 5.48 5.48 0 0 1 10 2.85c0 4.96-7.48 10.61-10 13.28Z',
   },
   {
-    name: 'spades', ink: '#203832',
+    name: 'spades', ink: BLACK_INK,
     path: 'M12 1.8c2.82 3.4 10 8.17 10 13.03a4.83 4.83 0 0 1-8.38 3.25c.34 1.43 1.1 2.78 2.38 4.12H8a8.88 8.88 0 0 0 2.38-4.12A4.83 4.83 0 0 1 2 14.83C2 9.97 9.18 5.2 12 1.8Z',
   },
 ]
@@ -25,15 +27,15 @@ const RANK_NAMES = [
 ]
 
 const PIPS = {
-  2: [[42, 35], [42, 80]],
-  3: [[42, 33], [42, 58], [42, 82]],
-  4: [[28, 34], [56, 34], [28, 81], [56, 81]],
-  5: [[28, 34], [56, 34], [42, 58], [28, 81], [56, 81]],
-  6: [[28, 34], [56, 34], [28, 58], [56, 58], [28, 81], [56, 81]],
-  7: [[28, 34], [56, 34], [42, 46], [28, 58], [56, 58], [28, 81], [56, 81]],
-  8: [[28, 34], [56, 34], [42, 46], [28, 58], [56, 58], [42, 69], [28, 81], [56, 81]],
-  9: [[28, 30], [56, 30], [28, 48], [56, 48], [42, 58], [28, 67], [56, 67], [28, 85], [56, 85]],
-  10: [[28, 30], [56, 30], [42, 39], [28, 48], [56, 48], [28, 67], [56, 67], [42, 76], [28, 85], [56, 85]],
+  2: [[42, 35.75], [42, 79.75]],
+  3: [[42, 35.75], [42, 57.75], [42, 79.75]],
+  4: [[29, 35.75], [55, 35.75], [29, 79.75], [55, 79.75]],
+  5: [[29, 35.75], [55, 35.75], [42, 57.75], [29, 79.75], [55, 79.75]],
+  6: [[29, 35.75], [55, 35.75], [29, 57.75], [55, 57.75], [29, 79.75], [55, 79.75]],
+  7: [[29, 35.75], [55, 35.75], [42, 46.75], [29, 57.75], [55, 57.75], [29, 79.75], [55, 79.75]],
+  8: [[29, 35.75], [55, 35.75], [42, 46.75], [29, 57.75], [55, 57.75], [42, 68.75], [29, 79.75], [55, 79.75]],
+  9: [[29, 35.75], [55, 35.75], [29, 50.5], [55, 50.5], [42, 57.75], [29, 65], [55, 65], [29, 79.75], [55, 79.75]],
+  10: [[29, 35.75], [55, 35.75], [42, 43.125], [29, 50.5], [55, 50.5], [29, 65], [55, 65], [42, 72.375], [29, 79.75], [55, 79.75]],
 }
 
 const CROWNS = {
@@ -67,16 +69,20 @@ function suitArt(suit, x, y, size, ink = suit.ink) {
   ])
 }
 
-function cardIndex(rank, suit, isLarge) {
-  const rankLabel = svgNode('text', {
-    x: 6.5, y: 19.5, fill: suit.ink,
-    'font-family': 'Arial, sans-serif', 'font-size': isLarge ? 23.5 : 19.8,
-    'font-weight': 700, 'letter-spacing': rank === '10' ? '-1.5' : '-.55',
+function rankArt(rank, suit, x, y, size) {
+  return svgNode('text', {
+    x, y, fill: suit.ink, 'text-anchor': 'middle',
+    'font-family': 'Arial, sans-serif', 'font-size': size,
+    'font-weight': 700, 'letter-spacing': rank === '10' ? '-.7' : '0',
   }, [rank])
-  const suitX = rank === '10' ? (isLarge ? 33 : 30) : (isLarge ? 26 : 23)
-  const suitSize = isLarge ? 15.5 : 12.8
+}
+
+function cardIndex(rank, suit, isLarge) {
+  const center = 14
+  const suitSize = isLarge ? 12.3 : 10.7
   const index = svgNode('g', { class: isLarge ? 'card-index-large' : 'card-index-classic' }, [
-    rankLabel, suitArt(suit, suitX, 19.9 - suitSize, suitSize),
+    rankArt(rank, suit, center, isLarge ? 18.2 : 16.8, isLarge ? 21.5 : 19.4),
+    suitArt(suit, center - suitSize / 2, isLarge ? 19.7 : 18.1, suitSize),
   ])
   const reversed = index.cloneNode(true)
   reversed.setAttribute('transform', 'rotate(180 42 57.75)')
@@ -96,7 +102,7 @@ function ornament(suit) {
 
 function royalPortrait(rank, suit) {
   const dark = '#453528'
-  const shirt = suit.ink === '#a12f40' ? '#a7444a' : '#376056'
+  const shirt = suit.ink === RED_INK ? '#a7444a' : '#376056'
   return svgNode('g', { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, [
     svgNode('path', {
       d: 'M19 39Q42 31 65 39v26c0 12-8 21-23 26-15-5-23-14-23-26Z',
@@ -121,7 +127,7 @@ function createCard(id) {
   const { rank, value, suit } = cardParts(id)
   const artwork = value === 1 ? [ornament(suit)] : PIPS[value]?.map(([x, y]) => {
     const pip = suitArt(suit, x - 5.8, y - 5.8, 11.6)
-    if (y > 58) pip.setAttribute('transform', `rotate(180 ${x} ${y})`)
+    if (y > 57.75) pip.setAttribute('transform', `rotate(180 ${x} ${y})`)
     return pip
   }) ?? [royalPortrait(rank, suit)]
 
@@ -129,7 +135,10 @@ function createCard(id) {
     svgNode('rect', { width: 84, height: 115.5, fill: '#fbf5e7' }),
     svgNode('rect', { x: 1.7, y: 1.7, width: 80.6, height: 112.1, rx: 4.5, fill: 'none', stroke: '#d0b28e', 'stroke-width': '.65' }),
     svgNode('g', { class: 'card-art-classic' }, artwork),
-    svgNode('g', { class: 'card-art-large' }, [suitArt(suit, 23, 38.75, 38)]),
+    svgNode('g', { class: 'card-art-large' }, [
+      rankArt(rank, suit, 42, 62, 38),
+      suitArt(suit, 31.5, 66, 21),
+    ]),
     ...cardIndex(rank, suit, false),
     ...cardIndex(rank, suit, true),
   ])

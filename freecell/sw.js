@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'ps-web-games-freecell-shell-'
 // Bump this revision with any app shell or install asset change.
-const CACHE_NAME = CACHE_PREFIX + 'v1'
+const CACHE_NAME = CACHE_PREFIX + 'v2'
 const scope = new URL(self.registration.scope)
 const indexUrl = new URL('index.html', scope).href
 const shellUrls = new Set([

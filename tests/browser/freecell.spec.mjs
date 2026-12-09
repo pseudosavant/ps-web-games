@@ -34,6 +34,27 @@ async function openDeal(page, number) {
   await expect(page.locator('#deal-number')).toHaveText(String(number))
 }
 
+async function expectVisibleCorner(page, variant) {
+  const firstCard = columnCards(page, 0).first()
+  const index = firstCard.locator(`.card-index-${variant}`).first()
+  const suit = index.locator('svg')
+  await expect(suit).toBeVisible()
+  const { rankX, suitX, belowRank } = await index.evaluate(mark => {
+    const rank = mark.querySelector('text')
+    const suit = mark.querySelector('svg')
+    return {
+      rankX: Number(rank.getAttribute('x')),
+      suitX: Number(suit.getAttribute('x')) + Number(suit.getAttribute('width')) / 2,
+      belowRank: Number(suit.getAttribute('y')) > Number(rank.getAttribute('y')),
+    }
+  })
+  expect(suitX).toBeCloseTo(rankX)
+  expect(belowRank).toBe(true)
+  const suitBox = await suit.boundingBox()
+  const nextCardBox = await columnCards(page, 0).nth(1).boundingBox()
+  expect(suitBox.y + suitBox.height).toBeLessThanOrEqual(nextCardBox.y)
+}
+
 async function waitForSave(page, expected) {
   // The board renders before the IndexedDB transaction completes.
   await expect.poll(() => page.evaluate(async () => {
@@ -126,6 +147,28 @@ test('restores the active deal and undo history after reload and a declined link
   await expectStats(page, { 'Games played': 0, Wins: 0, Losses: 0 })
 })
 
+test('keeps corner markings clear and caps the board on ultrawide displays', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openDeal(page, 1)
+  const board = page.locator('#board')
+  expect((await board.boundingBox()).width).toBeGreaterThan(1440 * .9)
+  await expectVisibleCorner(page, 'classic')
+  const eightOfDiamonds = page.getByRole('button', { name: /^Eight of diamonds,/ })
+  await expect(eightOfDiamonds.locator('.card-art-classic > svg')).toHaveCount(8)
+
+  await page.locator('#game-menu summary').click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByLabel('Card face').selectOption('large')
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expectVisibleCorner(page, 'large')
+
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  const wideWidth = (await board.boundingBox()).width
+  expect(wideWidth).toBeLessThan(1800)
+  await page.setViewportSize({ width: 3440, height: 1440 })
+  expect((await board.boundingBox()).width).toBeCloseTo(wideWidth)
+})
+
 test('plays by tap at 320 pixels and resumes offline', { tag: '@touch' }, async ({ page, context }) => {
   await openDeal(page, 1)
   const { viewport, documentWidth } = await page.evaluate(() => ({
@@ -134,6 +177,7 @@ test('plays by tap at 320 pixels and resumes offline', { tag: '@touch' }, async 
   }))
   expect(viewport).toBe(320)
   expect(documentWidth).toBeLessThanOrEqual(viewport)
+  await expectVisibleCorner(page, 'large')
 
   await playMove(page, openingMove, true)
   await expect(page.locator('#move-count')).toHaveText('1')
