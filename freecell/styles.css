@@ -442,12 +442,40 @@ h1 {
   box-shadow: 0 0 0 1px var(--target);
 }
 
-.board-button.is-hint-source::after { border: 2px dashed var(--highlight); }
+.board-button.is-hint-source { --hint-color: #ffc654; }
+.board-button.is-hint-target { --hint-color: #63eaff; }
 
-.board-button.is-hint-target::after,
-.column.is-hint-target > .board-button:last-child::after {
-  border: 2px dashed var(--target);
-  box-shadow: 0 0 0 1px var(--slot);
+.board-button:is(.is-hint-source, .is-hint-target)::after {
+  inset: -2px;
+  border: 2px solid var(--hint-color);
+  box-shadow: inset 0 0 0 1px var(--hint-color), 0 0 0 1px #17221e;
+  background: color-mix(in srgb, var(--hint-color) 18%, transparent);
+}
+
+.board-button:is(.is-hint-start, .is-hint-target)::before {
+  position: absolute;
+  z-index: 1;
+  inset: 3px 3px auto auto;
+  min-inline-size: .9rem;
+  padding: 1px .28em;
+  border: 1px solid #17221e;
+  border-radius: .3rem;
+  background: var(--hint-color);
+  color: #17221e;
+  font-size: clamp(.6rem, 1.1cqw, .75rem);
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.board-button.is-hint-start::before { content: 'From'; }
+.board-button.is-hint-target::before { content: 'To'; }
+
+@container (max-width: 26rem) {
+  .board-button.is-hint-start::before { content: '1'; }
+  .board-button.is-hint-target::before { content: '2'; }
 }
 
 .board-button.is-drag-over::after,

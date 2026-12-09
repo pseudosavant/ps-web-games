@@ -46,7 +46,7 @@ const CROWNS = {
   K: 'M29 51 27 38l9 5 6-10 6 10 9-5-2 13H29Zm4-4h18',
 }
 
-const STATE_CLASSES = ['is-selected', 'is-target', 'is-hint-source', 'is-hint-target']
+const STATE_CLASSES = ['is-selected', 'is-target', 'is-hint-source', 'is-hint-start', 'is-hint-target']
 
 function cardParts(id) {
   const rankIndex = id % 13
@@ -388,8 +388,10 @@ export function createBoardView(root, { activate, drop, cancel, quickMove }) {
       for (const destination of destinations) mark(elementAt(destination, true), 'is-target')
     }
     if (hint) {
-      mark(sourceButtons(hint.from, hint.count)[0], 'is-hint-source')
-      mark(elementAt(hint.to, true), 'is-hint-target')
+      const movingCards = sourceButtons(hint.from, hint.count)
+      for (const card of movingCards) mark(card, 'is-hint-source')
+      mark(movingCards[0], 'is-hint-start')
+      mark(elementAt(hint.to), 'is-hint-target')
     }
     return Promise.allSettled(moveAnimations.map(animation => animation.finished))
   }
