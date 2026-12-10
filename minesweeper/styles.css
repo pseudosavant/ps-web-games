@@ -8,7 +8,7 @@
   --accent: #aee6ec;
 }
 main {
-  --max-width: 40rem;
+  --max-width: 45rem;
   block-size: 100vh;
   block-size: 100dvh;
   padding-block-end: max(1rem, env(safe-area-inset-bottom));
