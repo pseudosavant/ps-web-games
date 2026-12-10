@@ -1,0 +1,307 @@
+import { storage } from '../shared/classic-game.js'
+import { createOnlineTable, isIdentifier, playerName, protocolVersion } from './online-host.js'
+import { iceConfiguration, openOnlinePeer } from './online-peer.js'
+import { createOnlineView } from './online-view.js'
+
+const peerPrefix = 'pswg-hearts-'
+const roomFragment = new URLSearchParams(location.hash.slice(1)).get('table')
+const room = isIdentifier(roomFragment) ? roomFragment : null
+const resumeStore = storage('hearts-online-seat')
+const tabSeatKey = 'ps-web-games-hearts-online-tab-seat'
+const turnKey = 'ps-web-games-hearts-online-turn'
+const retryDelays = [800, 2200, 5000]
+const savedSeat = readSeat()
+let active = null
+let turn = readTurn()
+let model = initialModel()
+
+const view = createOnlineView({
+  create: host,
+  join,
+  start: () => active?.table?.start(),
+  approve: id => active?.table?.approve(id),
+  decline: id => active?.table?.decline(id),
+  play: card => { if (active?.table) active.table.play(0, card); else sendGuest({ type: 'play', card, revision: model.revision }) },
+  pass: cards => { if (active?.table) active.table.pass(0, cards); else sendGuest({ type: 'pass', cards, round: model.game?.round }) },
+  replace: seat => active?.table?.replace(seat),
+  next: () => active?.table?.next(),
+  leave,
+  retry,
+  setTurn,
+})
+
+function initialModel(name = '') {
+  return {
+    screen: 'setup', invite: null, invited: Boolean(room), isHost: false, name,
+    message: roomFragment && !room ? 'This table link is invalid. Ask the host for a new invite.' : '',
+    seats: [], requests: [], canStart: false, mySeat: null, canAct: false, passed: false,
+    game: null, connection: null, turn,
+  }
+}
+
+function render(changes = {}) {
+  model = { ...model, ...changes, turn }
+  view.render(model)
+}
+
+function readSeat() {
+  try {
+    const tabSeat = sessionStorage.getItem(tabSeatKey)
+    if (tabSeat !== null) return JSON.parse(tabSeat)
+  } catch { /* A saved browser seat may still be available. */ }
+  return resumeStore.read()
+}
+
+function writeTabSeat(seat) {
+  try { sessionStorage.setItem(tabSeatKey, JSON.stringify(seat)) }
+  catch { /* Use the browser seat if tab storage is unavailable. */ }
+}
+
+function forgetSeat(token, keepBrowserSeat = false) {
+  writeTabSeat(null)
+  if (token && !keepBrowserSeat && resumeStore.read()?.token === token) resumeStore.write(null)
+}
+
+function validTurn(settings) {
+  if (typeof settings?.url !== 'string' || !settings.url) return false
+  try {
+    iceConfiguration({ urls: settings.url, username: settings.username, credential: settings.credential })
+    return true
+  } catch { return false }
+}
+
+function readTurn() {
+  try {
+    const settings = JSON.parse(sessionStorage.getItem(turnKey))
+    return validTurn(settings) ? settings : null
+  } catch { return null }
+}
+
+function setTurn(settings) {
+  if (settings && !validTurn(settings)) {
+    render({ message: 'Enter a TURN URL starting with turn: or turns:, plus its username and password.' })
+    return false
+  }
+  turn = settings
+  try {
+    if (settings) sessionStorage.setItem(turnKey, JSON.stringify(settings))
+    else sessionStorage.removeItem(turnKey)
+  } catch { /* The setting still applies to this page. */ }
+  render({ message: settings ? 'TURN is available as a fallback for the next connection.' : 'Direct connections use public STUN.' })
+  return true
+}
+
+function turnOptions() {
+  return turn && { urls: turn.url, username: turn.username, credential: turn.credential }
+}
+
+function inviteLink(code) {
+  const url = new URL('./online.html', location.href)
+  url.hash = `table=${code}`
+  return url.href
+}
+
+function stop(session) {
+  if (!session) return
+  clearTimeout(session.retryTimer)
+  clearTimeout(session.responseTimer)
+  session.peer?.destroy()
+}
+
+function signalStatus(session, status) {
+  if (active !== session) return
+  if (status.state === 'unavailable') {
+    session.peer = null
+    if (session.role === 'host') {
+      session.table?.end()
+      render({ screen: 'error', message: 'The host connection closed. Create a new table to play again.' })
+    }
+  } else if (session.role === 'host' && model.screen === 'lobby') {
+    render({ message: status.state === 'ready' ? '' : status.message })
+  }
+}
+
+async function host(value) {
+  const name = playerName(value)
+  if (!name || room) return
+  const code = crypto.randomUUID()
+  const session = { role: 'host', name }
+  const previous = active
+  active = session
+  stop(previous)
+  model = initialModel(name)
+  render({ screen: 'connecting', isHost: true, message: 'Creating your private table…' })
+  try {
+    const peer = await openOnlinePeer({
+      id: `${peerPrefix}${code}`, turn: turnOptions(),
+      onIncoming: channel => { if (active === session && session.table) session.table.receive(channel); else channel.close() },
+      onStatus: status => signalStatus(session, status),
+    })
+    if (active !== session) { peer.destroy(); return }
+    session.peer = peer
+    session.table = createOnlineTable(name, table => {
+      if (active === session) render({ ...table, invite: inviteLink(code) })
+    })
+  } catch (error) {
+    if (active === session) render({ screen: 'error', message: error.message || 'Could not create a table.' })
+  }
+}
+
+function connectionFailed(session, message) {
+  if (active !== session) return
+  clearTimeout(session.responseTimer)
+  const attempt = session.attempt++
+  if (session.token && attempt < retryDelays.length) {
+    render({ screen: model.game ? 'match' : 'connecting', canAct: false, connection: null, message: 'Reconnecting to the host…' })
+    session.retryTimer = setTimeout(() => connectGuest(session), retryDelays[attempt])
+  } else {
+    render({ screen: 'error', canAct: false, connection: null, message: message || 'The host disconnected. Try again when the host is back.' })
+  }
+}
+
+function validTable(table) {
+  const seat = value => Number.isInteger(value) && value >= 0 && value < 4
+  const card = value => Number.isInteger(value) && value >= 0 && value < 52
+  const cards = value => Array.isArray(value) && value.length <= 13 && value.every(card)
+  const scores = value => Array.isArray(value) && value.length === 4 && value.every(score => Number.isSafeInteger(score) && score >= 0)
+  if (!table || !seat(table.mySeat) || table.mySeat === 0 || !Number.isSafeInteger(table.revision) ||
+      !Array.isArray(table.seats) || table.seats.length !== 4 ||
+      !table.seats.every(player => player && typeof player.name === 'string' && player.name.length <= 32 &&
+        ['human', 'bot', 'empty'].includes(player.kind) && typeof player.connected === 'boolean') ||
+      typeof table.canAct !== 'boolean' || typeof table.passed !== 'boolean' || typeof table.message !== 'string' || table.message.length > 160) return false
+  if (table.screen === 'lobby') return table.game === null
+  const game = table.game
+  return table.screen === 'match' && game && ['pass', 'play', 'review', 'round', 'over'].includes(game.phase) &&
+    Number.isSafeInteger(game.round) && game.round >= 0 && seat(game.turn) && (game.winner === null || seat(game.winner)) &&
+    typeof game.broken === 'boolean' && Number.isInteger(game.playedCount) && game.playedCount >= 0 && game.playedCount <= 52 &&
+    cards(game.hand) && cards(game.legal) && cards(game.received) && scores(game.scores) && scores(game.points) &&
+    (game.handScores === null || scores(game.handScores)) && (game.moon === -1 || seat(game.moon)) &&
+    Array.isArray(game.trick) && game.trick.length <= 4 && game.trick.every(play => play && seat(play.seat) && card(play.card))
+}
+
+function handleGuestMessage(session, message) {
+  if (message?.version !== protocolVersion || message.type === 'ended') {
+    const reason = message?.version === protocolVersion && typeof message.message === 'string' ? message.message.slice(0, 160)
+      : 'The players have different app versions. Update Hearts and try again.'
+    forgetSeat(session.token, message?.replaced === true)
+    session.token = null
+    session.channel = null
+    stop(session)
+    session.peer = null
+    render({ screen: 'error', canAct: false, message: reason })
+    return
+  }
+  if (message.type === 'waiting') {
+    clearTimeout(session.responseTimer)
+    render({ screen: 'connecting', message: 'Waiting for the host to admit you…' })
+  }
+  if (message.type === 'seat' && isIdentifier(message.token)) {
+    session.token = message.token
+    const receipt = { room, name: session.name, token: message.token }
+    writeTabSeat(receipt)
+    resumeStore.write(receipt)
+  }
+  if (message.type === 'table' && session.token && validTable(message.table)) {
+    clearTimeout(session.responseTimer)
+    session.attempt = 0
+    const { screen, seats, mySeat, canAct, passed, message: status, game, revision } = message.table
+    render({ screen, seats, mySeat, canAct, passed, message: status, game, revision, connection: session.route })
+  }
+}
+
+async function connectGuest(session) {
+  if (active !== session || session.connecting || session.channel) return
+  session.connecting = true
+  try {
+    if (!session.peer) {
+      const peer = await openOnlinePeer({
+        id: `${peerPrefix}${crypto.randomUUID()}`, turn: turnOptions(), onStatus: status => signalStatus(session, status),
+      })
+      if (active !== session) { peer.destroy(); return }
+      session.peer = peer
+    }
+    const channel = await session.peer.connect(`${peerPrefix}${room}`)
+    if (active !== session) { channel.close(); return }
+    session.channel = channel
+    session.route = null
+    channel.onClose(() => {
+      if (active !== session || session.channel !== channel) return
+      session.channel = null
+      connectionFailed(session)
+    })
+    channel.onMessage(message => {
+      if (active === session && session.channel === channel) handleGuestMessage(session, message)
+    })
+    session.responseTimer = setTimeout(() => channel.close(), 10000)
+    channel.send({ type: 'join', version: protocolVersion, name: session.name, token: session.token })
+    channel.route?.().then(route => {
+      if (active !== session || session.channel !== channel || !['direct', 'relay'].includes(route)) return
+      session.route = route
+      if (['lobby', 'match'].includes(model.screen)) render({ connection: route })
+    }).catch(() => {})
+  } catch (error) {
+    if (active === session) {
+      const channel = session.channel
+      session.channel = null
+      channel?.close()
+      connectionFailed(session, error.message)
+    }
+  } finally {
+    session.connecting = false
+  }
+}
+
+function beginGuest(name, token = null) {
+  const previous = active
+  const session = { role: 'guest', name, token, attempt: 0 }
+  active = session
+  stop(previous)
+  model = initialModel(name)
+  render({ screen: 'connecting', message: token ? 'Rejoining your table…' : 'Connecting to the host…' })
+  connectGuest(session)
+}
+
+function join(value) {
+  const name = playerName(value)
+  if (room && name) beginGuest(name)
+}
+
+function retry() {
+  if (!active) { render(initialModel(model.name)); return }
+  const { role, name, token } = active
+  if (role === 'host') host(name)
+  else beginGuest(name, token)
+}
+
+function sendGuest(message) {
+  if (active?.role !== 'guest' || !active.channel || !model.canAct) return
+  try { active.channel.send({ version: protocolVersion, ...message }) }
+  catch { active.channel.close() }
+}
+
+function leave() {
+  if (!active) { location.href = './'; return }
+  const previous = active
+  active = null
+  previous.table?.end()
+  if (previous.role === 'guest') {
+    forgetSeat(previous.token)
+    try { previous.channel?.send({ version: protocolVersion, type: 'leave' }) } catch { /* The host may be offline. */ }
+  }
+  setTimeout(() => stop(previous), 200)
+  model = initialModel(previous.name)
+  render()
+}
+
+window.addEventListener('pagehide', () => {
+  const previous = active
+  active = null
+  previous?.table?.end()
+  stop(previous)
+})
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload() })
+window.addEventListener('hashchange', () => location.reload())
+
+if (room && savedSeat?.room === room && isIdentifier(savedSeat.token) && playerName(savedSeat.name)) {
+  beginGuest(playerName(savedSeat.name), savedSeat.token)
+} else render()

@@ -10,7 +10,10 @@ export const penalty = card => heart(card) ? 1 : card === queenOfSpades ? 13 : 0
 const sorted = cards => cards.slice().sort((a, b) => cardSuit(a) - cardSuit(b) || value(a) - value(b))
 
 export function newRound(scores = [0, 0, 0, 0], round = 0, number = randomDealNumber()) {
-  const deck = shuffledDeck(number)
+  return dealRound(shuffledDeck(number), scores, round)
+}
+
+export function dealRound(deck, scores, round) {
   const hands = Array.from({ length: 4 }, (_, seat) => sorted(deck.filter((_, index) => index % 4 === seat)))
   return {
     scores, round, hands, played: [], trick: [], points: [0, 0, 0, 0],
@@ -32,14 +35,24 @@ export function passChoices(hand) {
 }
 
 export function passCards(state, cards) {
-  if (state.phase !== 'pass' || cards.length !== 3 || new Set(cards).size !== 3 || cards.some(card => !state.hands[0].includes(card))) return null
+  if (!isPassValid(state, 0, cards)) return null
   const outgoing = state.hands.map((hand, seat) => seat === 0 ? cards : passChoices(hand))
+  const { receivedBySeat, ...next } = exchangeCards(state, outgoing)
+  return { ...next, received: receivedBySeat[0] }
+}
+
+export function isPassValid(state, seat, cards) {
+  return state.phase === 'pass' && Array.isArray(cards) && cards.length === 3 && new Set(cards).size === 3 &&
+    [0, 1, 2, 3].includes(seat) && cards.every(card => state.hands[seat].includes(card))
+}
+
+export function exchangeCards(state, outgoing) {
   const direction = offset(state.round)
-  const incoming = outgoing[(4 - direction) % 4]
+  const receivedBySeat = state.hands.map((_, seat) => outgoing[(seat + 4 - direction) % 4].slice())
   const hands = state.hands.map((hand, seat) => sorted([
-    ...hand.filter(card => !outgoing[seat].includes(card)), ...outgoing[(seat + 4 - direction) % 4],
+    ...hand.filter(card => !outgoing[seat].includes(card)), ...receivedBySeat[seat],
   ]))
-  return { ...state, hands, received: incoming, phase: 'play', turn: hands.findIndex(hand => hand.includes(twoOfClubs)) }
+  return { ...state, hands, receivedBySeat, phase: 'play', turn: hands.findIndex(hand => hand.includes(twoOfClubs)) }
 }
 
 export function legalCards(state, seat = state.turn) {
@@ -73,6 +86,9 @@ export function playCard(state, card) {
   const trick = [...state.trick, { seat, card }]
   const next = { ...state, hands, trick, broken: state.broken || heart(card), turn: (seat + 1) % 4 }
   if (seat === 0) next.received = []
+  if (state.receivedBySeat?.[seat]?.length) {
+    next.receivedBySeat = state.receivedBySeat.map((received, index) => index === seat ? [] : received)
+  }
   if (trick.length < 4) return next
   const winner = bestInTrick(trick).seat
   const points = state.points.slice()

@@ -28,9 +28,13 @@ Open `http://127.0.0.1:4173/ps-web-games/`. Each game has its own install option
 
 GitHub Pages publishes static files from the root of `main`. Keep asset URLs relative to their game. Each service worker owns its own cache and scope. Update its cache version when changing the files it precaches.
 
-## To do
+## Online Hearts
 
-- Research private online Hearts with a browser hosting the game over WebRTC. Compare manual invites with managed signaling and TURN. Prototype two players and two bots, and test hidden hands and reconnecting across Wi-Fi and cellular networks.
+Choose **More → New online game** in Hearts. Create a private table, send the invite link, and approve the guests you want at the table. Two to four people can play. Bots fill empty seats.
+
+The host browser deals and runs the match. Keep that tab open while playing. If an admitted guest disconnects, the same browser can reclaim the seat. The host can also replace a disconnected guest with a bot.
+
+[PeerJS Cloud](https://peerjs.com/client/faq) introduces the browsers. WebRTC uses public STUN for direct connections. If a network blocks the direct connection, enter credentials from a TURN provider under **Connection settings**, then retry. TURN credentials stay in the current tab. The host can inspect the whole deal, so online tables are suited to play among friends.
 
 ## Tests
 
