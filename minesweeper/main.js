@@ -7,7 +7,7 @@ const store = storage('minesweeper')
 const saved = store.read()
 let state = validField(saved?.board) ? saved.board : newField('beginner')
 let elapsed = Number.isFinite(saved?.elapsed) && saved.elapsed >= 0 ? saved.elapsed : 0
-let largerSquares = saved?.largerSquares === true
+let zoomed = saved?.zoomed === true
 const best = Object.fromEntries(Object.keys(difficulties).filter(mode =>
   Number.isFinite(saved?.best?.[mode]) && saved.best[mode] >= 0).map(mode => [mode, saved.best[mode]]))
 let running = null
@@ -18,8 +18,16 @@ let paintedMode
 let gridFrame
 let resolution
 let gridStep = 1
+let gridPixel = 1
 let gridX = 0
 let gridY = 0
+let pitch
+let paintedLines
+let enlarged = false
+const frameSpace = 14 // Viewport padding, grid border, and grid padding on both edges.
+const maxSquare = 56
+const smallSquare = 24
+const enlargedSquare = 32
 const clock = node('span', '', '0:00')
 const stats = node('span')
 const modeLabel = node('strong')
@@ -31,10 +39,12 @@ const flagModeButton = button('Flag mode', () => {
 })
 flagModeButton.setAttribute('aria-pressed', 'false')
 const zoom = button('Larger squares', () => {
-  largerSquares = !largerSquares
-  renderSquareSize()
+  zoomed = !zoomed
+  layoutGrid()
   save()
 })
+zoom.setAttribute('aria-controls', 'minefield')
+zoom.hidden = true
 const shell = gameShell({
   name: 'Minesweeper', worker: new URL('./sw.js', import.meta.url),
   rules: [
@@ -60,13 +70,19 @@ const links = createPositionLinks({
 })
 const viewport = node('div', 'field-viewport')
 const grid = node('div', 'mine-grid')
+const main = shell.board.closest('main')
+const lines = node('div', 'grid-lines')
+lines.setAttribute('aria-hidden', 'true')
+const separatorTile = document.createElement('canvas')
+const separatorPaint = separatorTile.getContext('2d')
+grid.id = 'minefield'
 grid.setAttribute('role', 'group')
 grid.setAttribute('aria-label', 'Minefield')
 viewport.append(grid)
 shell.board.append(viewport)
 shell.meter.append(modeLabel, stats, clock, record)
 shell.actions.append(zoom)
-renderSquareSize()
+shell.actions.hidden = true
 
 const keys = boardKeys(grid, () => buttons, (key, target) => {
   const { width, height } = difficulties[state.mode]
@@ -78,10 +94,47 @@ const keys = boardKeys(grid, () => buttons, (key, target) => {
   return buttons[nextY * width + nextX]
 })
 
-function alignGrid() {
+function snapPitch(size) {
+  const step = size >= gridStep ? gridStep : gridPixel
+  return Math.max(gridPixel, Math.floor(size / step) * step)
+}
+
+function drawLines() {
+  // Repeat a tile painted in device pixels so CSS borders cannot vary the line widths.
+  const step = Math.round(pitch / gridPixel)
+  if (paintedLines === step || !separatorPaint) return
+  paintedLines = step
+  separatorTile.width = separatorTile.height = step
+  separatorPaint.fillStyle = getComputedStyle(grid).getPropertyValue('--line').trim()
+  separatorPaint.fillRect(step - 1, 0, 1, step)
+  separatorPaint.fillRect(0, step - 1, step, 1)
+  lines.style.backgroundImage = `url(${separatorTile.toDataURL()})`
+}
+
+function layoutGrid() {
   if (gridFrame !== undefined) return
   gridFrame = requestAnimationFrame(() => {
     gridFrame = undefined
+    if (!buttons.length) return
+    const { width, height } = difficulties[state.mode]
+    const area = viewport.getBoundingClientRect()
+    const fit = snapPitch(Math.min(maxSquare, (area.width - frameSpace) / width, (area.height - frameSpace) / height))
+    const canEnlarge = fit < smallSquare
+    const nextEnlarged = canEnlarge && zoomed
+    const nextPitch = nextEnlarged ? snapPitch(enlargedSquare) : fit
+    if (pitch !== nextPitch) {
+      pitch = nextPitch
+      grid.style.setProperty('--pitch', `${pitch}px`)
+    }
+    drawLines()
+    if (enlarged && !nextEnlarged) viewport.scrollTo(0, 0)
+    enlarged = nextEnlarged
+    if (!canEnlarge && document.activeElement === zoom) keys.focus(keys.current(), true)
+    zoom.hidden = !canEnlarge
+    shell.actions.hidden = !canEnlarge
+    const label = enlarged ? 'Smaller squares' : 'Larger squares'
+    if (zoom.textContent !== label) zoom.textContent = label
+
     const first = buttons[0]?.getBoundingClientRect()
     if (!first) return
     const left = first.left - gridX
@@ -95,20 +148,18 @@ function alignGrid() {
 
 function watchResolution() {
   const density = window.devicePixelRatio || 1
-  const pixel = 1 / density
+  gridPixel = 1 / density
   // A whole number of CSS and device pixels keeps edges on the same paint boundaries.
-  gridStep = [1, 2, 4, 8].find(step => Math.abs(step * density - Math.round(step * density)) < 0.0001) ?? pixel
-  grid.style.setProperty('--pixel', `${pixel}px`)
-  grid.style.setProperty('--step', `${gridStep}px`)
+  gridStep = [1, 2, 4, 8].find(step => Math.abs(step * density - Math.round(step * density)) < 0.0001) ?? gridPixel
   resolution = matchMedia(`(resolution: ${density}dppx)`)
   resolution.addEventListener('change', watchResolution, { once: true })
-  alignGrid()
+  layoutGrid()
 }
 
-const resize = new ResizeObserver(alignGrid)
-resize.observe(grid)
+const resize = new ResizeObserver(layoutGrid)
+resize.observe(viewport)
 resize.observe(shell.meter)
-window.addEventListener('resize', alignGrid)
+window.addEventListener('resize', layoutGrid)
 watchResolution()
 
 function elapsedNow() {
@@ -138,13 +189,8 @@ function pauseClock() {
 }
 
 function save() {
-  if (!store.write({ board: state, elapsed: elapsedNow(), best, largerSquares })) shell.announce('This browser could not save your minefield.')
+  if (!store.write({ board: state, elapsed: elapsedNow(), best, zoomed })) shell.announce('This browser could not save your minefield.')
   links.sync()
-}
-
-function renderSquareSize() {
-  grid.classList.toggle('larger', largerSquares)
-  zoom.setAttribute('aria-pressed', String(largerSquares))
 }
 
 function clueLabel(count) {
@@ -179,18 +225,17 @@ function render(message, before) {
   const { width, mines, label } = difficulties[state.mode]
   if (paintedMode !== state.mode) {
     paintedMode = state.mode
+    main.dataset.difficulty = state.mode
     grid.style.setProperty('--columns', width)
-    const space = state.mode === 'beginner' ? 3.5 : 2.6
-    grid.style.setProperty('--max-cell', `${space}rem`)
     buttons = state.cells.map((_, index) => {
       const cell = button('', null, 'mine-cell')
       cell.dataset.cell = index
       cell.tabIndex = -1
       return cell
     })
-    grid.replaceChildren(...buttons)
+    grid.replaceChildren(...buttons, lines)
     keys.focus(buttons[0], false)
-    alignGrid()
+    layoutGrid()
   }
   const lost = state.status === 'lost'
   buttons.forEach((cell, index) => {
