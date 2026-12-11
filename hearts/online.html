@@ -19,11 +19,13 @@
         <h1>Online Hearts</h1>
       </div>
       <div class="toolbar">
+        <button id="online-chat-toggle" type="button" aria-expanded="false" aria-controls="online-chat" hidden>Chat <span id="online-chat-unread" class="online-chat-badge" aria-hidden="true" hidden></span></button>
         <button id="online-leave" type="button" hidden>Leave table</button>
       </div>
     </header>
 
     <div id="online-status-home"><p class="status online-status" id="online-status" role="status"></p></div>
+    <span id="online-chat-announcement" class="online-chat-sr" aria-live="polite"></span>
 
     <section id="online-setup" class="online-panel table" aria-labelledby="online-setup-title" hidden>
       <h2 id="online-setup-title" tabindex="-1">Play with friends</h2>
@@ -104,6 +106,25 @@
         <div class="hearts-hand" id="online-hand" role="group" aria-label="Your hand" tabindex="-1"></div>
       </div>
     </section>
+
+    <aside id="online-chat" class="online-chat table" aria-labelledby="online-chat-title" hidden>
+      <header class="online-chat-header table-actions">
+        <h2 id="online-chat-title">Table chat</h2>
+        <button id="online-chat-close" type="button" aria-label="Close chat">Close</button>
+      </header>
+      <div id="online-chat-log" class="online-chat-transcript" role="log" aria-label="Chat messages" aria-relevant="additions" tabindex="0">
+        <p id="online-chat-empty">No messages yet.</p>
+        <ol id="online-chat-entries"></ol>
+      </div>
+      <form id="online-chat-form" class="online-chat-form">
+        <p id="online-chat-notice" aria-live="polite" hidden></p>
+        <label for="online-chat-message">Message</label>
+        <div class="online-chat-compose table-actions">
+          <input id="online-chat-message" type="text" enterkeyhint="send" autocomplete="off" aria-describedby="online-chat-notice" required>
+          <button id="online-chat-send" type="submit" class="primary" disabled>Send</button>
+        </div>
+      </form>
+    </aside>
 
     <dialog id="online-leave-dialog" aria-labelledby="online-leave-title">
       <h2 id="online-leave-title">Leave this table?</h2>

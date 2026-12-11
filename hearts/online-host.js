@@ -1,4 +1,5 @@
 import { advanceTrick, computerCard, passChoices, playCard } from './engine.js'
+import { chatHistoryChunk, chatHistoryLimit, chatMessageLimit, cleanChatText } from './online-chat-protocol.js'
 import { isOnlinePassValid, newOnlineRound, passOnlineCards, viewForSeat } from './online-match.js'
 
 export const protocolVersion = 1
@@ -10,16 +11,20 @@ const botDelay = 350
 const reviewDelay = 2800
 const joinLimit = 8
 const lobbyRejoinTime = 30000
+const chatWindow = 5000
+const chatBurstLimit = 4
 
 function send(channel, message) {
   try { if (channel.send({ version: protocolVersion, ...message }) === false) channel.close() }
   catch { channel.close() }
 }
 
-export function createOnlineTable(name, onChange) {
+export function createOnlineTable(name, onChange, onChat = () => {}) {
   const seats = [{ name, kind: 'human' }, null, null, null]
   const connections = new Set()
   const requests = new Map()
+  const transcript = []
+  let chatId = 0
   let match = null
   let passes = []
   let revision = 0
@@ -43,7 +48,7 @@ export function createOnlineTable(name, onChange) {
       seats: publicSeats(), mySeat: seat, canAct: Boolean(match && waitingFor === -1),
       passed: Boolean(match?.phase === 'pass' && passes[seat]),
       message: match && waitingFor !== -1 ? `Waiting for ${seats[waitingFor].name} to reconnect.` : '',
-      game: match ? viewForSeat(match, seat) : null, revision,
+      game: match ? viewForSeat(match, seat) : null, revision, chatAvailable: true,
     }
   }
 
@@ -95,6 +100,31 @@ export function createOnlineTable(name, onChange) {
     drive()
   }
 
+  function chatNotice(player, notice) {
+    if (player.channel) send(player.channel, { type: 'chat-notice', notice })
+    else onChat(null, notice)
+    return false
+  }
+
+  function chat(seat, value) {
+    const player = seats[seat]
+    if (ended || player?.kind !== 'human' || (seat !== 0 && !player.channel)) return false
+    const body = cleanChatText(value)
+    if (!body) return chatNotice(player, `Enter a message of up to ${chatMessageLimit} characters.`)
+    const time = performance.now()
+    player.chatTimes = (player.chatTimes ?? []).filter(sent => time - sent < chatWindow)
+    if (player.chatTimes.length >= chatBurstLimit) return chatNotice(player, 'Wait a few seconds before sending another message.')
+    player.chatTimes.push(time)
+    const entry = { id: ++chatId, seat, name: player.name, text: body }
+    transcript.push(entry)
+    if (transcript.length > chatHistoryLimit) transcript.shift()
+    onChat(entry)
+    for (const guest of seats) {
+      if (guest?.channel && guest.chatAvailable) send(guest.channel, { type: 'chat', entry })
+    }
+    return true
+  }
+
   function removed(entry) {
     clearTimeout(entry.timeout)
     if (!connections.delete(entry)) return
@@ -126,6 +156,7 @@ export function createOnlineTable(name, onChange) {
     const previous = player.channel
     player.channel = entry.channel
     player.route = null
+    player.chatAvailable = entry.chatAvailable
     seats[index] = player
     entry.seat = index
     if (previous && previous !== entry.channel) {
@@ -134,6 +165,11 @@ export function createOnlineTable(name, onChange) {
     }
     send(entry.channel, { type: 'seat', token: player.token })
     publish()
+    if (player.chatAvailable) {
+      for (let index = 0; index < transcript.length; index += chatHistoryChunk) {
+        send(entry.channel, { type: 'chat-history', entries: transcript.slice(index, index + chatHistoryChunk) })
+      }
+    }
     drive()
     entry.channel.route?.().then(route => {
       if (ended || player.channel !== entry.channel || !['direct', 'relay'].includes(route)) return
@@ -149,6 +185,7 @@ export function createOnlineTable(name, onChange) {
       return
     }
     clearTimeout(entry.timeout)
+    entry.chatAvailable = message.chatAvailable === true
     if (isIdentifier(message.token)) {
       const index = seats.findIndex(seat => seat?.token === message.token)
       if (index > 0) {
@@ -188,6 +225,7 @@ export function createOnlineTable(name, onChange) {
       } else if (seat && seats[seat]?.channel === channel) {
         if (message.type === 'play' && Number.isInteger(message.revision)) play(seat, message.card, message.revision)
         if (message.type === 'pass' && Number.isInteger(message.round)) pass(seat, message.cards, message.round)
+        if (message.type === 'chat' && entry.chatAvailable) chat(seat, message.text)
       } else if (!entry.name) hello(entry, message)
     })
   }
@@ -246,8 +284,9 @@ export function createOnlineTable(name, onChange) {
     }
     connections.clear()
     requests.clear()
+    transcript.length = 0
   }
 
   publish()
-  return { receive, approve, decline, start, play, pass, next, replace, end }
+  return { receive, approve, decline, start, play, pass, chat, next, replace, end }
 }

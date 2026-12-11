@@ -1,4 +1,5 @@
 import { storage } from '../shared/classic-game.js'
+import { chatHistoryChunk, chatHistoryLimit, cleanChatText, validChatEntry } from './online-chat-protocol.js'
 import { createOnlineTable, isIdentifier, playerName, protocolVersion } from './online-host.js'
 import { iceConfiguration, openOnlinePeer } from './online-peer.js'
 import { createOnlineView } from './online-view.js'
@@ -23,6 +24,7 @@ const view = createOnlineView({
   decline: id => active?.table?.decline(id),
   play: card => { if (active?.table) active.table.play(0, card); else sendGuest({ type: 'play', card, revision: model.revision }) },
   pass: cards => { if (active?.table) active.table.pass(0, cards); else sendGuest({ type: 'pass', cards, round: model.game?.round }) },
+  chat: sendChat,
   replace: seat => active?.table?.replace(seat),
   next: () => active?.table?.next(),
   leave,
@@ -36,12 +38,38 @@ function initialModel(name = '') {
     message: roomFragment && !room ? 'This table link is invalid. Ask the host for a new invite.' : '',
     seats: [], requests: [], canStart: false, mySeat: null, canAct: false, passed: false,
     game: null, connection: null, turn,
+    chat: { available: false, canSend: false, entries: [], notice: '' },
   }
 }
 
 function render(changes = {}) {
   model = { ...model, ...changes, turn }
   view.render(model)
+}
+
+function updateChat(changes) {
+  render({ chat: { ...model.chat, ...changes } })
+}
+
+function appendChat(incoming) {
+  if (!incoming.length || !incoming.every(validChatEntry)) return
+  const byId = new Map(model.chat.entries.map(entry => [entry.id, entry]))
+  for (const { id, seat, name, text } of incoming) {
+    if (!byId.has(id)) byId.set(id, { id, seat, name, text })
+  }
+  const entries = [...byId.values()].sort((a, b) => a.id - b.id).slice(-chatHistoryLimit)
+  updateChat({ entries })
+}
+
+function sendChat(value) {
+  const text = cleanChatText(value)
+  if (!text || !active || !model.chat.canSend) return false
+  if (model.chat.notice) updateChat({ notice: '' })
+  if (active.table) return active.table.chat(0, text)
+  const channel = active.channel
+  if (!channel) return false
+  try { return channel.send({ version: protocolVersion, type: 'chat', text }) !== false }
+  catch { channel.close(); return false }
 }
 
 function readSeat() {
@@ -114,7 +142,9 @@ function signalStatus(session, status) {
     session.peer = null
     if (session.role === 'host') {
       session.table?.end()
-      render({ screen: 'error', message: 'The host connection closed. Create a new table to play again.' })
+      render({ screen: 'error', message: 'The host connection closed. Create a new table to play again.',
+        chat: { ...model.chat, canSend: false },
+      })
     }
   } else if (session.role === 'host' && model.screen === 'lobby') {
     render({ message: status.state === 'ready' ? '' : status.message })
@@ -140,7 +170,11 @@ async function host(value) {
     if (active !== session) { peer.destroy(); return }
     session.peer = peer
     session.table = createOnlineTable(name, table => {
-      if (active === session) render({ ...table, invite: inviteLink(code) })
+      if (active === session) render({ ...table, invite: inviteLink(code), chat: { ...model.chat, available: true, canSend: true } })
+    }, (entry, notice) => {
+      if (active !== session) return
+      if (entry) appendChat([entry])
+      else updateChat({ notice })
     })
   } catch (error) {
     if (active === session) render({ screen: 'error', message: error.message || 'Could not create a table.' })
@@ -151,11 +185,12 @@ function connectionFailed(session, message) {
   if (active !== session) return
   clearTimeout(session.responseTimer)
   const attempt = session.attempt++
+  const chat = { ...model.chat, canSend: false, notice: '' }
   if (session.token && attempt < retryDelays.length) {
-    render({ screen: model.game ? 'match' : 'connecting', canAct: false, connection: null, message: 'Reconnecting to the host…' })
+    render({ screen: model.game ? 'match' : 'connecting', canAct: false, connection: null, chat, message: 'Reconnecting to the host…' })
     session.retryTimer = setTimeout(() => connectGuest(session), retryDelays[attempt])
   } else {
-    render({ screen: 'error', canAct: false, connection: null, message: message || 'The host disconnected. Try again when the host is back.' })
+    render({ screen: 'error', canAct: false, connection: null, chat, message: message || 'The host disconnected. Try again when the host is back.' })
   }
 }
 
@@ -188,7 +223,7 @@ function handleGuestMessage(session, message) {
     session.channel = null
     stop(session)
     session.peer = null
-    render({ screen: 'error', canAct: false, message: reason })
+    render({ screen: 'error', canAct: false, message: reason, chat: initialModel().chat })
     return
   }
   if (message.type === 'waiting') {
@@ -204,8 +239,19 @@ function handleGuestMessage(session, message) {
   if (message.type === 'table' && session.token && validTable(message.table)) {
     clearTimeout(session.responseTimer)
     session.attempt = 0
-    const { screen, seats, mySeat, canAct, passed, message: status, game, revision } = message.table
-    render({ screen, seats, mySeat, canAct, passed, message: status, game, revision, connection: session.route })
+    const { screen, seats, mySeat, canAct, passed, message: status, game, revision, chatAvailable } = message.table
+    const hasChat = chatAvailable === true
+    const chat = { ...model.chat, available: hasChat, canSend: hasChat }
+    render({ screen, seats, mySeat, canAct, passed, message: status, game, revision, chat, connection: session.route })
+  }
+  if (session.token && model.chat.available) {
+    if (message.type === 'chat') appendChat([message.entry])
+    if (message.type === 'chat-history' && Array.isArray(message.entries) && message.entries.length <= chatHistoryChunk) {
+      appendChat(message.entries)
+    }
+    if (message.type === 'chat-notice' && typeof message.notice === 'string' && message.notice.length <= 100) {
+      updateChat({ notice: message.notice })
+    }
   }
 }
 
@@ -233,7 +279,7 @@ async function connectGuest(session) {
       if (active === session && session.channel === channel) handleGuestMessage(session, message)
     })
     session.responseTimer = setTimeout(() => channel.close(), 10000)
-    channel.send({ type: 'join', version: protocolVersion, name: session.name, token: session.token })
+    channel.send({ type: 'join', version: protocolVersion, name: session.name, token: session.token, chatAvailable: true })
     channel.route?.().then(route => {
       if (active !== session || session.channel !== channel || !['direct', 'relay'].includes(route)) return
       session.route = route

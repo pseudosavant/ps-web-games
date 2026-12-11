@@ -1,6 +1,7 @@
 import { cardName, createCard } from '../shared/card-art.js'
 import { boardKeys, button, node } from '../shared/classic-game.js'
 import { passDirection, penalty } from './engine.js'
+import { createOnlineChat } from './online-chat.js'
 
 const seatNumbers = [0, 1, 2, 3]
 const routes = { direct: 'Direct connection', relay: 'Relayed connection' }
@@ -23,6 +24,7 @@ export function createOnlineView(actions) {
   const hand = get('online-hand')
   const pass = get('online-pass')
   const next = get('online-next')
+  const chat = createOnlineChat(actions.chat)
   const scoreViews = seatNumbers.map(() => {
     const panel = node('div', 'hearts-score')
     const label = node('strong')
@@ -265,6 +267,7 @@ export function createOnlineView(actions) {
     if (settings.parentElement !== settingsHome) settingsHome.append(settings)
     const destination = get(`online-${screen === 'match' ? 'game' : screen}-status`) ?? get('online-status-home')
     if (status.parentElement !== destination) destination.append(status)
+    chat.render(model)
     if (screen === 'lobby') renderLobby(previous)
     if (screen === 'match' && model.game) renderGame(previous)
     else if (selected.size) {
@@ -278,7 +281,7 @@ export function createOnlineView(actions) {
       else if (!model.canStart) detail = 'Waiting for a player to join.'
     }
     text(status, detail ?? '')
-    if (previous && previous.screen !== screen) {
+    if (previous && previous.screen !== screen && !chat.containsFocus()) {
       const heading = screen === 'match' ? get('online-hand-number') : screens[screen].querySelector('h2')
       heading?.focus({ preventScroll: true })
     }

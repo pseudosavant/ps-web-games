@@ -154,3 +154,76 @@ for (const people of [2, 3, 4]) {
     }
   })
 }
+
+test('chats across the table in the lobby and match, and restores the transcript on rejoin', async ({ browser, baseURL, context, page: host }) => {
+  const signaling = signalingHub()
+  await signaling.attach(context)
+  const guestContext = await browser.newContext({ baseURL, viewport: { width: 320, height: 568 }, hasTouch: true })
+  const pendingContext = await browser.newContext({ baseURL })
+  try {
+    await Promise.all([signaling.attach(guestContext), signaling.attach(pendingContext)])
+    const invite = await openLobby(host)
+    const guest = await guestContext.newPage()
+    await joinLobby(host, guest, invite, names[1])
+
+    const pending = await pendingContext.newPage()
+    await pending.goto(invite)
+    await pending.getByRole('textbox', { name: 'Your name' }).fill(names[2])
+    await pending.getByRole('button', { name: 'Join table' }).click()
+    const approve = host.getByRole('button', { name: `Approve ${names[2]}`, exact: true })
+    await expect(approve).toBeVisible({ timeout: 15_000 })
+
+    const chat = page => page.getByRole('button', { name: /^Chat(?:,|$)/ })
+    const messages = page => page.getByLabel('Chat messages', { exact: true })
+    async function send(page, message) {
+      const field = page.getByRole('textbox', { name: 'Message', exact: true })
+      await field.fill(message)
+      await page.getByRole('button', { name: 'Send', exact: true }).click()
+      await expect(field).toHaveValue('')
+    }
+
+    await chat(host).click()
+    const greeting = 'Good luck! <b>Nice deal</b>'
+    await send(host, greeting)
+    await expect(messages(host)).toContainText(greeting)
+    await expect(chat(guest)).toHaveAccessibleName(/Chat, 1 unread/)
+    await expect(chat(pending)).toBeHidden()
+    await expect(messages(pending)).toBeHidden()
+
+    await chat(guest).click()
+    await expect(messages(guest)).toContainText(names[0])
+    await expect(messages(guest)).toContainText(greeting)
+    await expect(messages(guest).locator('b')).toHaveCount(0)
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    await send(guest, 'Ready when you are ♥')
+    await expect(messages(host)).toContainText(names[1])
+    await expect(messages(host)).toContainText('Ready when you are ♥')
+    await guest.keyboard.press('Escape')
+    await expect(messages(guest)).toBeHidden()
+    await expect(chat(guest)).toBeFocused()
+    await host.getByRole('button', { name: 'Close chat' }).click()
+
+    await approve.click()
+    await chat(pending).click()
+    await expect(messages(pending)).toContainText(greeting)
+    await pending.getByRole('button', { name: 'Close chat' }).click()
+
+    await host.getByRole('button', { name: 'Start game' }).click()
+    await expect(hand(guest).getByRole('button')).toHaveCount(13)
+    const originalHand = await cardNames(hand(guest).getByRole('button'))
+    await chat(guest).click()
+    await send(guest, 'Anyone feeling lucky?')
+    await expect(chat(host)).toHaveAccessibleName(/Chat, 1 unread/)
+    await expect(chat(pending)).toHaveAccessibleName(/Chat, 1 unread/)
+    expect(await cardNames(hand(guest).getByRole('button'))).toEqual(originalHand)
+
+    await guest.reload()
+    await expect(hand(guest).getByRole('button')).toHaveCount(13, { timeout: 20_000 })
+    await chat(guest).click()
+    await expect(messages(guest)).toContainText('Anyone feeling lucky?')
+    await expect(messages(guest).getByText(greeting, { exact: true })).toHaveCount(1)
+    await expect(messages(guest).getByText('Anyone feeling lucky?', { exact: true })).toHaveCount(1)
+  } finally {
+    await Promise.all([guestContext.close(), pendingContext.close()])
+  }
+})
