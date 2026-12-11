@@ -30,11 +30,11 @@ GitHub Pages publishes static files from the root of `main`. Keep asset URLs rel
 
 ## Online Hearts
 
-Choose **More → New online game** in Hearts. Create a private table, send the invite link, and approve the guests you want at the table. Two to four people can play. Bots fill empty seats.
+Choose **New online game** in Hearts. Create a table and share its invite link or table code with friends. Anyone with the invite can join while the lobby is open and a seat is free. Two to four people can play. Bots fill empty seats.
 
-Open **Chat** in the lobby or during a match to send a message to the players at your table. Recent messages stay with the table until the host closes it.
+Open **Chat** in the lobby or during a match to send a message to the players at your table. The first incoming message opens Chat. After you close it, new messages show an unread count. Recent messages stay with the table until the host closes it.
 
-The host browser deals and runs the match. Keep that tab open while playing. If an admitted guest disconnects, the same browser can reclaim the seat. The host can also replace a disconnected guest with a bot.
+The host browser deals and runs the match. Keep that tab open while playing. If a guest disconnects, the same browser can reclaim the seat. The host can also replace a disconnected guest with a bot.
 
 [PeerJS Cloud](https://peerjs.com/client/faq) introduces the browsers. WebRTC uses public STUN for direct connections. If a network blocks the direct connection, enter credentials from a TURN provider under **Connection settings**, then retry. TURN credentials stay in the current tab. The host can inspect the whole deal, so online tables are suited to play among friends.
 

@@ -1,12 +1,14 @@
 import { storage } from '../shared/classic-game.js'
 import { chatHistoryChunk, chatHistoryLimit, cleanChatText, validChatEntry } from './online-chat-protocol.js'
-import { createOnlineTable, isIdentifier, playerName, protocolVersion } from './online-host.js'
+import { createOnlineTable, playerName, protocolVersion } from './online-host.js'
 import { iceConfiguration, openOnlinePeer } from './online-peer.js'
+import { createTableCode, isIdentifier, roomIdForCode, roomIdForInvite } from './online-room-code.js'
 import { createOnlineView } from './online-view.js'
 
 const peerPrefix = 'pswg-hearts-'
-const roomFragment = new URLSearchParams(location.hash.slice(1)).get('table')
-const room = isIdentifier(roomFragment) ? roomFragment : null
+const setupUrl = new URL(location.href)
+const roomFragment = new URLSearchParams(setupUrl.hash.slice(1)).get('table')
+const room = roomIdForInvite(roomFragment)
 const resumeStore = storage('hearts-online-seat')
 const tabSeatKey = 'ps-web-games-hearts-online-tab-seat'
 const turnKey = 'ps-web-games-hearts-online-turn'
@@ -19,9 +21,8 @@ let model = initialModel()
 const view = createOnlineView({
   create: host,
   join,
+  joinCode,
   start: () => active?.table?.start(),
-  approve: id => active?.table?.approve(id),
-  decline: id => active?.table?.decline(id),
   play: card => { if (active?.table) active.table.play(0, card); else sendGuest({ type: 'play', card, revision: model.revision }) },
   pass: cards => { if (active?.table) active.table.pass(0, cards); else sendGuest({ type: 'pass', cards, round: model.game?.round }) },
   chat: sendChat,
@@ -34,11 +35,11 @@ const view = createOnlineView({
 
 function initialModel(name = '') {
   return {
-    screen: 'setup', invite: null, invited: Boolean(room), isHost: false, name,
+    screen: 'setup', invite: null, tableCode: null, invited: Boolean(room), isHost: false, name,
     message: roomFragment && !room ? 'This table link is invalid. Ask the host for a new invite.' : '',
-    seats: [], requests: [], canStart: false, mySeat: null, canAct: false, passed: false,
+    seats: [], canStart: false, mySeat: null, canAct: false, passed: false,
     game: null, connection: null, turn,
-    chat: { available: false, canSend: false, entries: [], notice: '' },
+    chat: { available: false, canSend: false, entries: [], notice: '', roomId: null, liveEntry: null },
   }
 }
 
@@ -51,14 +52,18 @@ function updateChat(changes) {
   render({ chat: { ...model.chat, ...changes } })
 }
 
-function appendChat(incoming) {
+function appendChat(incoming, live = false) {
   if (!incoming.length || !incoming.every(validChatEntry)) return
   const byId = new Map(model.chat.entries.map(entry => [entry.id, entry]))
+  let liveEntry = model.chat.liveEntry
   for (const { id, seat, name, text } of incoming) {
-    if (!byId.has(id)) byId.set(id, { id, seat, name, text })
+    if (byId.has(id)) continue
+    const entry = { id, seat, name, text }
+    byId.set(id, entry)
+    if (live) liveEntry = entry
   }
   const entries = [...byId.values()].sort((a, b) => a.id - b.id).slice(-chatHistoryLimit)
-  updateChat({ entries })
+  updateChat({ entries, liveEntry })
 }
 
 function sendChat(value) {
@@ -123,9 +128,9 @@ function turnOptions() {
   return turn && { urls: turn.url, username: turn.username, credential: turn.credential }
 }
 
-function inviteLink(code) {
+function inviteLink(roomId) {
   const url = new URL('./online.html', location.href)
-  url.hash = `table=${code}`
+  url.hash = `table=${roomId}`
   return url.href
 }
 
@@ -154,26 +159,27 @@ function signalStatus(session, status) {
 async function host(value) {
   const name = playerName(value)
   if (!name || room) return
-  const code = crypto.randomUUID()
+  const { id, code } = createTableCode()
   const session = { role: 'host', name }
   const previous = active
   active = session
   stop(previous)
   model = initialModel(name)
-  render({ screen: 'connecting', isHost: true, message: 'Creating your private table…' })
+  render({ screen: 'connecting', isHost: true, message: 'Creating your private table…', chat: { ...model.chat, roomId: id } })
   try {
     const peer = await openOnlinePeer({
-      id: `${peerPrefix}${code}`, turn: turnOptions(),
+      id: `${peerPrefix}${id}`, turn: turnOptions(),
       onIncoming: channel => { if (active === session && session.table) session.table.receive(channel); else channel.close() },
       onStatus: status => signalStatus(session, status),
     })
     if (active !== session) { peer.destroy(); return }
     session.peer = peer
+    const invite = inviteLink(id)
     session.table = createOnlineTable(name, table => {
-      if (active === session) render({ ...table, invite: inviteLink(code), chat: { ...model.chat, available: true, canSend: true } })
+      if (active === session) render({ ...table, invite, tableCode: code, chat: { ...model.chat, available: true, canSend: true } })
     }, (entry, notice) => {
       if (active !== session) return
-      if (entry) appendChat([entry])
+      if (entry) appendChat([entry], true)
       else updateChat({ notice })
     })
   } catch (error) {
@@ -228,11 +234,12 @@ function handleGuestMessage(session, message) {
   }
   if (message.type === 'waiting') {
     clearTimeout(session.responseTimer)
-    render({ screen: 'connecting', message: 'Waiting for the host to admit you…' })
+    render({ screen: 'connecting', message: 'The host uses an older version. Wait for them to admit you.' })
   }
   if (message.type === 'seat' && isIdentifier(message.token)) {
+    if (!room && !session.token) history.replaceState(history.state, '', inviteLink(session.roomId))
     session.token = message.token
-    const receipt = { room, name: session.name, token: message.token }
+    const receipt = { room: session.roomId, name: session.name, token: message.token }
     writeTabSeat(receipt)
     resumeStore.write(receipt)
   }
@@ -245,7 +252,7 @@ function handleGuestMessage(session, message) {
     render({ screen, seats, mySeat, canAct, passed, message: status, game, revision, chat, connection: session.route })
   }
   if (session.token && model.chat.available) {
-    if (message.type === 'chat') appendChat([message.entry])
+    if (message.type === 'chat') appendChat([message.entry], true)
     if (message.type === 'chat-history' && Array.isArray(message.entries) && message.entries.length <= chatHistoryChunk) {
       appendChat(message.entries)
     }
@@ -266,7 +273,7 @@ async function connectGuest(session) {
       if (active !== session) { peer.destroy(); return }
       session.peer = peer
     }
-    const channel = await session.peer.connect(`${peerPrefix}${room}`)
+    const channel = await session.peer.connect(`${peerPrefix}${session.roomId}`)
     if (active !== session) { channel.close(); return }
     session.channel = channel
     session.route = null
@@ -297,26 +304,34 @@ async function connectGuest(session) {
   }
 }
 
-function beginGuest(name, token = null) {
+function beginGuest(roomId, name, token = null) {
   const previous = active
-  const session = { role: 'guest', name, token, attempt: 0 }
+  const session = { role: 'guest', roomId, name, token, attempt: 0 }
   active = session
   stop(previous)
   model = initialModel(name)
-  render({ screen: 'connecting', message: token ? 'Rejoining your table…' : 'Connecting to the host…' })
+  render({ screen: 'connecting', message: token ? 'Rejoining your table…' : 'Connecting to the host…', chat: { ...model.chat, roomId } })
   connectGuest(session)
 }
 
 function join(value) {
   const name = playerName(value)
-  if (room && name) beginGuest(name)
+  if (room && name) beginGuest(room, name)
+}
+
+function joinCode(value, code) {
+  const name = playerName(value)
+  if (!name || room) return
+  const roomId = roomIdForCode(code)
+  if (roomId) beginGuest(roomId, name)
+  else render({ message: 'Enter the 10-character code from your host.' })
 }
 
 function retry() {
   if (!active) { render(initialModel(model.name)); return }
-  const { role, name, token } = active
+  const { role, roomId, name, token } = active
   if (role === 'host') host(name)
-  else beginGuest(name, token)
+  else beginGuest(roomId, name, token)
 }
 
 function sendGuest(message) {
@@ -332,6 +347,7 @@ function leave() {
   previous.table?.end()
   if (previous.role === 'guest') {
     forgetSeat(previous.token)
+    if (!room) history.replaceState(history.state, '', setupUrl)
     try { previous.channel?.send({ version: protocolVersion, type: 'leave' }) } catch { /* The host may be offline. */ }
   }
   setTimeout(() => stop(previous), 200)
@@ -349,5 +365,5 @@ window.addEventListener('pageshow', event => { if (event.persisted) location.rel
 window.addEventListener('hashchange', () => location.reload())
 
 if (room && savedSeat?.room === room && isIdentifier(savedSeat.token) && playerName(savedSeat.name)) {
-  beginGuest(playerName(savedSeat.name), savedSeat.token)
+  beginGuest(room, playerName(savedSeat.name), savedSeat.token)
 } else render()

@@ -1,6 +1,8 @@
 import { node } from '../shared/classic-game.js'
 import { chatMessageLimit } from './online-chat-protocol.js'
 
+const chatSeenKey = 'pswg-hearts-online-chat-seen'
+
 function text(element, value) {
   if (element.textContent !== value) element.textContent = value
 }
@@ -27,6 +29,8 @@ export function createOnlineChat(sendMessage) {
   let seat
   let playerName
   let readThrough = 0
+  let roomId
+  let seenChat = false
 
   message.maxLength = chatMessageLimit
 
@@ -37,9 +41,21 @@ export function createOnlineChat(sendMessage) {
     panel.style.setProperty('--chat-viewport-height', `${viewport.height}px`)
   }
 
+  function rememberChat() {
+    if (seenChat) return
+    seenChat = true
+    if (roomId) {
+      try { sessionStorage.setItem(chatSeenKey, roomId) }
+      catch { /* Keep the chat state in memory when tab storage is unavailable. */ }
+    }
+  }
+
   function updateUnread() {
     const entries = chat?.entries ?? []
-    if (!panel.hidden) readThrough = Math.max(readThrough, entries.at(-1)?.id ?? 0)
+    if (!panel.hidden) {
+      readThrough = Math.max(readThrough, entries.at(-1)?.id ?? 0)
+      if (!seenChat && entries.some(entry => !isOwn(entry))) rememberChat()
+    }
     const unread = toggle.hidden ? 0 : entries.filter(entry => entry.id > readThrough && !isOwn(entry)).length
     badge.hidden = !unread
     text(badge, unread ? String(unread) : '')
@@ -64,6 +80,7 @@ export function createOnlineChat(sendMessage) {
   }
 
   function closeChat() {
+    if (chat?.entries.length) rememberChat()
     setOpen(false)
     toggle.focus({ preventScroll: true })
   }
@@ -81,6 +98,11 @@ export function createOnlineChat(sendMessage) {
     chat = model.chat
     seat = model.mySeat
     playerName = model.seats?.[seat]?.name
+    if (chat?.roomId !== roomId) {
+      roomId = chat?.roomId
+      try { seenChat = Boolean(roomId) && sessionStorage.getItem(chatSeenKey) === roomId }
+      catch { seenChat = false }
+    }
     toggle.hidden = !chat?.available || !['lobby', 'match'].includes(model.screen)
     if (!chat?.available) {
       if (rows.size) list.replaceChildren()
@@ -93,6 +115,11 @@ export function createOnlineChat(sendMessage) {
     if (toggle.hidden && !panel.hidden) setOpen(false)
 
     const entries = chat.entries
+    const autoOpen = !toggle.hidden && panel.hidden && !seenChat && chat.liveEntry && !isOwn(chat.liveEntry)
+    if (autoOpen) {
+      setOpen(true)
+      updateViewport()
+    }
     const keepBottom = !panel.hidden && transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 36
     const ids = new Set(entries.map(entry => entry.id))
     for (const [id, row] of rows) {
@@ -115,7 +142,7 @@ export function createOnlineChat(sendMessage) {
       expected = row.nextElementSibling
     }
     empty.hidden = Boolean(entries.length)
-    if (!panel.hidden && (keepBottom || ownMessageAdded)) transcript.scrollTop = transcript.scrollHeight
+    if (!panel.hidden && (autoOpen || keepBottom || ownMessageAdded)) transcript.scrollTop = transcript.scrollHeight
     const detail = chat.notice || (chat.canSend ? '' : 'Chat is reconnecting.')
     notice.hidden = !detail
     text(notice, detail)

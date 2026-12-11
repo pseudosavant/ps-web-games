@@ -35,8 +35,10 @@ const shell = gameShell({
   newGame: () => shell.showDialog('Start a new match?', [node('p', '', 'A new match starts everyone at zero.')], [
     { label: 'Cancel' }, { label: 'Start match', primary: true, run: start },
   ]),
-  menuControls: [
+  controls: [
     button('New online game', () => location.assign(new URL('./online.html', location.href))),
+  ],
+  menuControls: [
     button('Trick review', chooseReviewMode),
     button('Copy position link', () => links.copy()),
   ],

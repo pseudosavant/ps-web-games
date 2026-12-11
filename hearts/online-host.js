@@ -1,10 +1,10 @@
 import { advanceTrick, computerCard, passChoices, playCard } from './engine.js'
 import { chatHistoryChunk, chatHistoryLimit, chatMessageLimit, cleanChatText } from './online-chat-protocol.js'
 import { isOnlinePassValid, newOnlineRound, passOnlineCards, viewForSeat } from './online-match.js'
+import { isIdentifier } from './online-room-code.js'
 
 export const protocolVersion = 1
 export const playerName = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 24) : ''
-export const isIdentifier = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
 
 const seatNames = ['Host', 'West', 'North', 'East']
 const botDelay = 350
@@ -22,7 +22,6 @@ function send(channel, message) {
 export function createOnlineTable(name, onChange, onChat = () => {}) {
   const seats = [{ name, kind: 'human' }, null, null, null]
   const connections = new Set()
-  const requests = new Map()
   const transcript = []
   let chatId = 0
   let match = null
@@ -57,9 +56,7 @@ export function createOnlineTable(name, onChange, onChat = () => {}) {
     const guests = seats.filter(seat => seat?.channel)
     const connection = guests.some(seat => seat.route === 'relay') ? 'relay'
       : guests.length && guests.every(seat => seat.route === 'direct') ? 'direct' : null
-    onChange({ ...snapshot(0), connection, canStart: !match && guests.length > 0,
-      requests: [...requests.values()].map(({ id, name }) => ({ id, name })),
-    })
+    onChange({ ...snapshot(0), connection, canStart: !match && guests.length > 0 })
     for (const [seat, player] of seats.entries()) {
       if (player?.channel) send(player.channel, { type: 'table', table: snapshot(seat) })
     }
@@ -128,7 +125,6 @@ export function createOnlineTable(name, onChange, onChat = () => {}) {
   function removed(entry) {
     clearTimeout(entry.timeout)
     if (!connections.delete(entry)) return
-    if (requests.delete(entry.id)) publish()
     const seat = seats[entry.seat]
     if (seat?.channel !== entry.channel) return
     seat.channel = null
@@ -193,14 +189,12 @@ export function createOnlineTable(name, onChange, onChat = () => {}) {
         return
       }
     }
-    if (match || seats.every(Boolean)) {
+    const index = seats.indexOf(null)
+    if (match || index === -1) {
       refuse(entry, match ? 'This match has already started.' : 'This table is full.')
       return
     }
-    entry.name = name
-    requests.set(entry.id, entry)
-    send(entry.channel, { type: 'waiting' })
-    publish()
+    attach(entry, index, { kind: 'human', name, token: crypto.randomUUID() })
   }
 
   function receive(channel) {
@@ -208,7 +202,7 @@ export function createOnlineTable(name, onChange, onChat = () => {}) {
       channel.close()
       return
     }
-    const entry = { id: crypto.randomUUID(), channel, timeout: setTimeout(() => channel.close(), 10000) }
+    const entry = { channel, timeout: setTimeout(() => channel.close(), 10000) }
     connections.add(entry)
     channel.onClose(() => removed(entry))
     channel.onMessage(message => {
@@ -222,25 +216,14 @@ export function createOnlineTable(name, onChange, onChat = () => {}) {
         if (seat && seats[seat]?.channel === channel) seats[seat].token = null
         removed(entry)
         channel.close()
-      } else if (seat && seats[seat]?.channel === channel) {
+      } else if (seat === undefined) {
+        hello(entry, message)
+      } else if (seats[seat]?.channel === channel) {
         if (message.type === 'play' && Number.isInteger(message.revision)) play(seat, message.card, message.revision)
         if (message.type === 'pass' && Number.isInteger(message.round)) pass(seat, message.cards, message.round)
         if (message.type === 'chat' && entry.chatAvailable) chat(seat, message.text)
-      } else if (!entry.name) hello(entry, message)
+      }
     })
-  }
-
-  function approve(id) {
-    const entry = requests.get(id)
-    const index = seats.indexOf(null)
-    if (!entry || match || index === -1) return
-    requests.delete(id)
-    attach(entry, index, { kind: 'human', name: entry.name, token: crypto.randomUUID() })
-  }
-
-  function decline(id) {
-    const entry = requests.get(id)
-    if (entry) refuse(entry, 'The host declined your request to join.')
   }
 
   function nextRound(scores, round) {
@@ -256,7 +239,6 @@ export function createOnlineTable(name, onChange, onChat = () => {}) {
         seats[index] = { name: `${seatNames[index]} bot`, kind: 'bot' }
       }
     }
-    for (const entry of requests.values()) refuse(entry, 'The host has started this match.')
     nextRound()
   }
 
@@ -283,10 +265,9 @@ export function createOnlineTable(name, onChange, onChat = () => {}) {
       send(entry.channel, { type: 'ended', message: 'The host closed the table.' })
     }
     connections.clear()
-    requests.clear()
     transcript.length = 0
   }
 
   publish()
-  return { receive, approve, decline, start, play, pass, chat, next, replace, end }
+  return { receive, start, play, pass, chat, next, replace, end }
 }

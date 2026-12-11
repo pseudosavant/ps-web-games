@@ -16,8 +16,12 @@ export function createOnlineView(actions) {
   const status = get('online-status')
   const name = get('online-name')
   const join = get('online-join')
+  const code = get('online-code')
+  const codeToggle = get('online-code-toggle')
+  const codeCancel = get('online-code-cancel')
   const leave = get('online-leave')
   const invite = get('online-invite')
+  const tableCode = get('online-table-code')
   const share = get('online-share')
   const settings = get('connection-settings')
   const relayFields = [get('turn-url'), get('turn-user'), get('turn-password')]
@@ -50,6 +54,7 @@ export function createOnlineView(actions) {
   let model
   let passRound
   let turnValues
+  let joiningByCode = false
 
   function player(seat) {
     return seat === model.mySeat ? 'You' : model.seats[seat]?.name ?? `Seat ${seat + 1}`
@@ -211,6 +216,8 @@ export function createOnlineView(actions) {
   function renderLobby(previous) {
     get('online-invite-controls').hidden = !model.isHost || !model.invite
     if (invite.value !== (model.invite ?? '')) invite.value = model.invite ?? ''
+    get('online-table-code-field').hidden = !model.tableCode
+    if (tableCode.value !== (model.tableCode ?? '')) tableCode.value = model.tableCode ?? ''
     share.hidden = typeof navigator.share !== 'function'
     const start = get('online-start')
     start.hidden = !model.isHost
@@ -230,22 +237,21 @@ export function createOnlineView(actions) {
         return row
       }))
     }
-    const requests = model.requests ?? []
-    get('online-requests').hidden = !model.isHost || !requests.length
-    const oldRequests = previous?.requests ?? []
-    if (previous?.screen === 'lobby' && oldRequests.length === requests.length &&
-        requests.every((item, index) => oldRequests[index].id === item.id && oldRequests[index].name === item.name)) return
-    get('online-request-list').replaceChildren(...requests.map(({ id, name: guest }) => {
-      const row = node('li')
-      const controls = node('div', 'table-actions')
-      const approve = button('Approve', () => actions.approve(id), 'primary')
-      const decline = button('Decline', () => actions.decline(id))
-      approve.setAttribute('aria-label', `Approve ${guest}`)
-      decline.setAttribute('aria-label', `Decline ${guest}`)
-      controls.append(approve, decline)
-      row.append(node('strong', '', guest), controls)
-      return row
-    }))
+  }
+
+  function renderSetup() {
+    const invited = model.invited
+    const joining = invited || joiningByCode
+    get('online-code-field').hidden = !joiningByCode
+    code.required = joiningByCode
+    codeCancel.hidden = !joiningByCode
+    codeToggle.hidden = joining
+    text(join, joining ? 'Join table' : 'Create table')
+    text(get('online-setup-title'), joining ? 'Join a private table' : 'Play with friends')
+    const description = invited ? 'Enter the name the other players will see. You’ll join as soon as you connect.'
+      : joiningByCode ? 'Enter your name and the table code from your host.'
+        : 'Create a private table and invite up to three friends. Bots fill empty seats.'
+    text(get('online-description'), description)
   }
 
   function render(nextModel) {
@@ -254,10 +260,10 @@ export function createOnlineView(actions) {
     const { screen } = model
     for (const [key, section] of Object.entries(screens)) section.hidden = key !== screen
     leave.hidden = screen === 'setup'
+    get('online-edit-code').hidden = screen !== 'error' || model.isHost || model.invited || model.mySeat !== null
     if (model.name !== previous?.name && name !== document.activeElement) name.value = model.name ?? ''
-    text(join, model.invited ? 'Join table' : 'Create table')
-    text(get('online-setup-title'), model.invited ? 'Join a private table' : 'Play with friends')
-    text(get('online-description'), model.invited ? 'Choose the name the other players will see.' : 'Share a private table for two to four players. Bots fill open seats.')
+    if (model.invited) joiningByCode = false
+    if (screen === 'setup') renderSetup()
     const configured = [model.turn?.url ?? '', model.turn?.username ?? '', model.turn?.credential ?? '']
     if (!turnValues || configured.some((value, index) => turnValues[index] !== value)) {
       configured.forEach((value, index) => { relayFields[index].value = value })
@@ -311,6 +317,7 @@ export function createOnlineView(actions) {
     leaveDialog.showModal()
   }
   leave.addEventListener('click', () => confirmLeave())
+  get('online-edit-code').addEventListener('click', actions.leave)
   document.querySelector('.home').addEventListener('click', event => {
     if (!model || !['lobby', 'match', 'connecting'].includes(model.screen) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     event.preventDefault()
@@ -321,6 +328,17 @@ export function createOnlineView(actions) {
     actions.leave()
     if (returnToSolo) location.assign('./')
   })
+  codeToggle.addEventListener('click', () => {
+    joiningByCode = true
+    renderSetup()
+    if (name.value.trim()) code.focus()
+    else name.focus()
+  })
+  codeCancel.addEventListener('click', () => {
+    joiningByCode = false
+    renderSetup()
+    codeToggle.focus()
+  })
   get('online-name-form').addEventListener('submit', event => {
     event.preventDefault()
     const nickname = name.value.trim()
@@ -330,6 +348,7 @@ export function createOnlineView(actions) {
       return
     }
     if (model.invited) actions.join(nickname)
+    else if (joiningByCode) actions.joinCode(nickname, code.value)
     else actions.create(nickname)
   })
   get('turn-form').addEventListener('submit', event => {

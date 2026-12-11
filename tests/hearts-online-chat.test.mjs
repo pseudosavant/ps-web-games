@@ -36,21 +36,21 @@ function transcripts(channel) {
   return channel.sent.filter(frame => frame.type === 'chat-history').flatMap(frame => frame.entries)
 }
 
-test('chat waits for guest approval and uses the approved nickname', t => {
+test('chat requires a seated guest and uses the name from the join handshake', t => {
   const { table, snapshots, chat } = openTable(t)
-  const guest = join(table, 'Sam')
-  guest.receive('chat', { name: 'Alex', text: 'This is a pending guest' })
+  const unseated = makeChannel()
+  table.receive(unseated)
+  unseated.receive('chat', { name: 'Alex', text: 'This guest has no seat' })
+  assert.equal(unseated.sent.at(-1).type, 'ended')
   assert.equal(chat.length, 0)
   assert.equal(table.chat(0, '  Good luck <b>everyone</b>  '), true)
-  assert.equal(transcripts(guest).length, 0)
-  assert.equal(guest.sent.some(frame => frame.type === 'chat'), false)
+  assert.equal(unseated.sent.some(frame => frame.type.startsWith('chat')), false)
 
-  table.approve(snapshots.at(-1).requests[0].id)
+  const guest = join(table, 'Sam')
   assert.equal(guest.sent.find(frame => frame.type === 'table').table.chatAvailable, true)
   assert.deepEqual(transcripts(guest), [{ id: 1, seat: 0, name: 'Alex', text: 'Good luck <b>everyone</b>' }])
 
   const olderGuest = join(table, 'Jo', {})
-  table.approve(snapshots.at(-1).requests[0].id)
   const snapshotCount = snapshots.length
   guest.receive('chat', { name: 'Alex', seat: 0, text: 'Thanks' })
   assert.deepEqual(chat.at(-1).entry, { id: 2, seat: 1, name: 'Sam', text: 'Thanks' })
@@ -59,12 +59,34 @@ test('chat waits for guest approval and uses the approved nickname', t => {
   assert.equal(snapshots.length, snapshotCount)
 })
 
+test('admits invited guests while seats are open and keeps started games closed to new guests', t => {
+  const { table, snapshots } = openTable(t)
+  assert.equal(snapshots.at(-1).canStart, false)
+  const first = join(table, 'Sam')
+  assert.equal(first.sent.find(frame => frame.type === 'table').table.mySeat, 1)
+  assert.equal(snapshots.at(-1).canStart, true)
+  join(table, 'Jo')
+  join(table, 'Riley')
+  const full = join(table, 'Drew')
+  assert.equal(full.sent.at(-1).message, 'This table is full.')
+  assert.ok(full.sent.every(frame => frame.type !== 'seat'))
+
+  table.start()
+  const late = join(table, 'Taylor')
+  assert.equal(late.sent.at(-1).message, 'This match has already started.')
+  assert.ok(late.sent.every(frame => frame.type !== 'seat'))
+
+  const { token } = first.sent.find(frame => frame.type === 'seat')
+  first.close()
+  const resumed = join(table, 'Sam', { token, chatAvailable: true })
+  assert.equal(resumed.sent.find(frame => frame.type === 'table').table.mySeat, 1)
+})
+
 test('rate limits chat across a seat reconnect and rejects invalid messages privately', t => {
   let time = 0
   t.mock.method(performance, 'now', () => time)
-  const { table, snapshots, chat } = openTable(t)
+  const { table, chat } = openTable(t)
   const guest = join(table, 'Sam')
-  table.approve(snapshots.at(-1).requests[0].id)
   const { token } = guest.sent.find(frame => frame.type === 'seat')
   for (const text of [[], ' \n ', 'x'.repeat(chatMessageLimit + 1)]) guest.receive('chat', { text })
   assert.equal(chat.length, 0)
@@ -84,9 +106,8 @@ test('rate limits chat across a seat reconnect and rejects invalid messages priv
 test('restores only the latest messages with history chunks within the transport limit', t => {
   let time = 0
   t.mock.method(performance, 'now', () => time)
-  const { table, snapshots } = openTable(t)
+  const { table } = openTable(t)
   const guest = join(table, 'Sam')
-  table.approve(snapshots.at(-1).requests[0].id)
   const { token } = guest.sent.find(frame => frame.type === 'seat')
   guest.close()
   for (let i = 0; i < chatHistoryLimit + 3; i += 1) {

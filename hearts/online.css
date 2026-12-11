@@ -92,12 +92,11 @@
   gap: .85rem;
 }
 .online-panel h2 { margin: 0; font: 400 clamp(1.7rem, 5vw, 2.5rem)/1.05 Georgia, serif; }
-.online-panel h3 { margin: 0 0 .45rem; font-size: 1rem; }
 .online-panel p { margin: 0; color: var(--muted); }
 .online-panel > button { justify-self: start; }
 .online-form, .invite-controls { display: grid; gap: .45rem; min-width: 0; }
 .online-form label, .invite-controls label { font-size: .86rem; font-weight: 700; }
-.online-form > button { justify-self: start; margin-top: .15rem; }
+.online-setup-actions { margin-top: .15rem; }
 .online-main input {
   width: 100%;
   min-width: 0;
@@ -108,6 +107,18 @@
   border: 1px solid var(--edge);
   border-radius: .5rem;
 }
+.online-main .table-code {
+  inline-size: min(100%, 12rem);
+  font: 650 1.15rem/1.25 ui-monospace, monospace;
+}
+#online-table-code { color: var(--accent); letter-spacing: .08em; }
+.invite-controls p { margin-bottom: .35rem; }
+.invite-controls .online-form {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: .35rem;
+}
 .online-main :is(.game-control, .table-actions button, .toolbar button, summary) { min-height: 44px; }
 .online-main :is(.game-control, .table-actions button) { white-space: normal; }
 .connection-settings { margin-top: .3rem; }
@@ -115,8 +126,8 @@
 .connection-settings[open] summary { margin-bottom: .65rem; }
 .connection-settings .online-form > p { margin-bottom: .2rem; }
 .online-panel button { max-width: 100%; }
-.seat-list, .request-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
-.seat-list li, .request-list li {
+.seat-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
+.seat-list li {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -129,7 +140,7 @@
   overflow-wrap: anywhere;
 }
 .seat-list li > :first-child { color: var(--muted); font-size: .82rem; }
-.seat-list li > strong, .request-list li > strong { flex: 1; }
+.seat-list li > strong { flex: 1; }
 .seat-list li > :last-child { color: var(--muted); font-size: .82rem; }
 .online-status { color: #ffe1d1; }
 .online-status:empty { display: none; }

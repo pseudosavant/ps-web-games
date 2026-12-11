@@ -82,3 +82,7 @@
 @media (max-width: 43rem) {
   .hearts-hand { grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: .5rem; }
 }
+@media (max-width: 23rem) {
+  .toolbar { gap: .35rem; }
+  .toolbar > button, .toolbar > .menu > summary { min-height: 44px; padding-inline: .45rem; }
+}

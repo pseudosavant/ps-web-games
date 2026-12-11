@@ -29,11 +29,19 @@
 
     <section id="online-setup" class="online-panel table" aria-labelledby="online-setup-title" hidden>
       <h2 id="online-setup-title" tabindex="-1">Play with friends</h2>
-      <p id="online-description">Share a private table for two to four players. Bots fill open seats.</p>
+      <p id="online-description">Create a private table and invite up to three friends. Bots fill empty seats.</p>
       <form id="online-name-form" class="online-form">
         <label for="online-name">Your name</label>
         <input id="online-name" name="nickname" maxlength="24" autocomplete="nickname" required>
-        <button id="online-join" type="submit" class="game-control primary">Create table</button>
+        <div id="online-code-field" class="online-form" hidden>
+          <label for="online-code">Table code</label>
+          <input id="online-code" class="table-code" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+        </div>
+        <div class="table-actions online-setup-actions">
+          <button id="online-join" type="submit" class="primary">Create table</button>
+          <button id="online-code-toggle" type="button">Join by code</button>
+          <button id="online-code-cancel" type="button" hidden>Cancel</button>
+        </div>
       </form>
       <details class="connection-settings" id="connection-settings">
         <summary>Connection settings</summary>
@@ -61,14 +69,20 @@
     <section id="online-error" class="online-panel table" aria-labelledby="online-error-title" hidden>
       <h2 id="online-error-title" tabindex="-1">Connection interrupted</h2>
       <div id="online-error-status"></div>
-      <button id="online-retry" class="game-control primary" type="button">Try again</button>
+      <div class="table-actions">
+        <button id="online-retry" type="button" class="primary">Try again</button>
+        <button id="online-edit-code" type="button" hidden>Edit table code</button>
+      </div>
     </section>
 
     <section id="online-lobby" class="online-panel table" aria-labelledby="online-lobby-title" hidden>
       <h2 id="online-lobby-title" tabindex="-1">Private table</h2>
-      <div id="online-lobby-status"></div>
-      <p id="online-lobby-route" hidden></p>
       <div class="invite-controls" id="online-invite-controls" hidden>
+        <p>Share the link or code so friends can join right away. Start the game once everyone is here.</p>
+        <div id="online-table-code-field" class="online-form" hidden>
+          <label for="online-table-code">Table code</label>
+          <input id="online-table-code" class="table-code" type="text" readonly>
+        </div>
         <label for="online-invite">Invite link</label>
         <input id="online-invite" type="text" readonly>
         <div class="table-actions">
@@ -76,11 +90,9 @@
           <button id="online-share" type="button" hidden>Share invite</button>
         </div>
       </div>
+      <div id="online-lobby-status"></div>
+      <p id="online-lobby-route" hidden></p>
       <ol class="seat-list" id="online-seats" aria-label="Seats"></ol>
-      <section id="online-requests" aria-labelledby="online-requests-title" hidden>
-        <h3 id="online-requests-title">Join requests</h3>
-        <ul id="online-request-list" class="request-list"></ul>
-      </section>
       <button id="online-start" class="game-control primary" type="button" hidden>Start game</button>
     </section>
 
